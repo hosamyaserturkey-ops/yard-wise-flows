@@ -37,6 +37,7 @@ import { fetchVisitOperators, type VisitOperators } from "@/lib/gateOperators";
 import { resolveSignedUrl } from "@/lib/storage";
 import { Button } from "@/components/ui/button";
 import { EditContainerDialog } from "@/components/EditContainerDialog";
+import type { ContainerEditField } from "@/lib/adminEdit";
 import { DeleteContainerDialog } from "@/components/DeleteContainerDialog";
 import { formatDate, formatTime } from "@/lib/format";
 import { formatJod } from "@/lib/accounting";
@@ -120,12 +121,17 @@ const ContainerDetailDialog = ({ container, open, onOpenChange, onUpdated }: Pro
   // Admins can correct any container, in the yard or gated out; the RPC checks
   // the role again and logs every change with the admin's reason.
   const canAdminEdit = isAdmin() || isSuperAdmin();
-  // An account granted edit_container_number corrects the number alone, while
-  // the container is in the yard. The RPC also requires the account's own yard
-  // and no earlier visit, and says so if either is missing.
-  const canEditNumberOnly =
-    !canAdminEdit && hasPermission("edit_container_number") && !!container && !container.gateOutTime;
-  const canEdit = canAdminEdit || canEditNumberOnly;
+  // An account granted edit_container_number and/or edit_shipping_line
+  // corrects those fields alone, while the container is in the yard. The RPC
+  // also requires the account's own yard and no earlier visit, and says so if
+  // either is missing.
+  const grantedFields: ContainerEditField[] = [
+    ...(hasPermission("edit_container_number") ? (["container_number"] as const) : []),
+    ...(hasPermission("edit_shipping_line") ? (["shipping_line"] as const) : []),
+  ];
+  const canEditGranted =
+    !canAdminEdit && grantedFields.length > 0 && !!container && !container.gateOutTime;
+  const canEdit = canAdminEdit || canEditGranted;
   // Deleting is for a gate-in made by mistake, so only while the container is
   // still in the yard. A gated-out record is corrected with Edit instead.
   const canDelete = canAdminEdit && !!container && !container.gateOutTime;
@@ -332,8 +338,8 @@ const ContainerDetailDialog = ({ container, open, onOpenChange, onUpdated }: Pro
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label={canEditNumberOnly ? "Correct container number" : "Edit container"}
-                title={canEditNumberOnly ? "Correct container number" : "Edit container"}
+                aria-label={canEditGranted ? "Correct container" : "Edit container"}
+                title={canEditGranted ? "Correct container" : "Edit container"}
                 className="h-7 w-7 text-muted-foreground hover:text-foreground"
                 onClick={() => setEditOpen(true)}
               >
@@ -685,7 +691,7 @@ const ContainerDetailDialog = ({ container, open, onOpenChange, onUpdated }: Pro
     {canEdit && (
       <EditContainerDialog
         container={container}
-        numberOnly={canEditNumberOnly}
+        onlyFields={canEditGranted ? grantedFields : undefined}
         open={editOpen}
         onOpenChange={setEditOpen}
         onSaved={() => {

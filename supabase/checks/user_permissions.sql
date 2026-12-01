@@ -1,9 +1,11 @@
--- Check: per-user permissions (20261201120000_per_user_permissions.sql).
+-- Check: per-user permissions (20261201120000_per_user_permissions.sql and
+-- 20261201130000_grant_edit_shipping_line.sql).
 --
--- An account granted edit_container_number corrects a container's number, and
--- one granted cancel_inspection cancels an approved inspection, in its own
--- yard only, through admin_edit_container and cancel_inspection only. Admins
--- keep exactly what they had, and nobody else gains anything.
+-- An account granted edit_container_number corrects a container's number, one
+-- granted edit_shipping_line its line, and one granted cancel_inspection
+-- cancels an approved inspection, in its own yard only, through
+-- admin_edit_container and cancel_inspection only. Admins keep exactly what
+-- they had, and nobody else gains anything.
 --
 -- Run it as the postgres role once that migration is applied: paste it into
 -- the Supabase SQL editor, or
@@ -16,8 +18,9 @@
 -- exception at the first wrong result, and otherwise ends with the notice
 -- "user permissions: all checks passed".
 --
--- Accounts: super admin, admin A, granted gate operator A (both grants), plain
--- gate operator A, inspector A.
+-- Accounts: super admin, admin A, granted gate operator A (number and cancel
+-- grants), line-granted gate operator A (line grant, later the number grant
+-- too), plain gate operator A, inspector A.
 --
 -- Containers, written as postgres (one visit each unless noted):
 --   C1  yard A, in yard; inspection and port data under its number
@@ -25,6 +28,7 @@
 --   C3  yard A, in yard, with an earlier visit on file
 --   C4  yard B, in yard
 --   C5  yard A, in yard (the admin renames this one)
+--   C6  yard A, in yard, with port data (the line-granted operator's)
 -- Inspections, approved unless noted:
 --   I2, I4  yard A      I3  yard B      I5  yard A, pending
 
@@ -146,8 +150,9 @@ DECLARE
   _n1 text := 'QZUA' || _d;  _n1x text := 'QZUX' || _d;
   _n2 text := 'QZUB' || _d;  _n3 text := 'QZUC' || _d;
   _n4 text := 'QZUD' || _d;  _n5 text := 'QZUE' || _d;  _n5x text := 'QZUY' || _d;
-  _super uuid; _admin_a uuid; _granted uuid; _op_a uuid; _insp_a uuid;
-  _v1 uuid; _v2 uuid; _v3 uuid; _v4 uuid; _v5 uuid; _c3 uuid;
+  _n6 text := 'QZUF' || _d;  _n6x text := 'QZUZ' || _d;
+  _super uuid; _admin_a uuid; _granted uuid; _liner uuid; _op_a uuid; _insp_a uuid;
+  _v1 uuid; _v2 uuid; _v3 uuid; _v4 uuid; _v5 uuid; _v6 uuid; _c3 uuid;
   _i1 uuid; _i2 uuid; _i3 uuid; _i4 uuid; _i5 uuid;
   _row record;
   _n bigint;
@@ -160,11 +165,13 @@ BEGIN
   _super   := pg_temp.make_user(_tag, 'super',   'super_admin', _yard_a);
   _admin_a := pg_temp.make_user(_tag, 'admin',   'admin',       _yard_a);
   _granted := pg_temp.make_user(_tag, 'granted', 'user',        _yard_a);
+  _liner   := pg_temp.make_user(_tag, 'liner',   'user',        _yard_a);
   _op_a    := pg_temp.make_user(_tag, 'op_a',    'user',        _yard_a);
   _insp_a  := pg_temp.make_user(_tag, 'insp',    'inspector',   _yard_a);
 
   INSERT INTO public.user_permissions (user_id, permission) VALUES
-    (_granted, 'edit_container_number'), (_granted, 'cancel_inspection');
+    (_granted, 'edit_container_number'), (_granted, 'cancel_inspection'),
+    (_liner, 'edit_shipping_line');
 
   _v1 := pg_temp.make_container(_n1, _yard_a, _op_a);
   _v2 := pg_temp.make_container(_n2, _yard_a, _op_a, true);
@@ -174,6 +181,9 @@ BEGIN
   VALUES (_c3, _yard_a, now() - interval '40 days', now() - interval '30 days', 'out', _op_a, 'CHECK DRIVER', 'CHK1');
   _v4 := pg_temp.make_container(_n4, _yard_b, _op_a);
   _v5 := pg_temp.make_container(_n5, _yard_a, _op_a);
+  _v6 := pg_temp.make_container(_n6, _yard_a, _op_a);
+  INSERT INTO public.container_port_data (container_number, shipping_line, port_arrival_date, free_days, daily_demurrage, yard_id)
+  VALUES (_n6, 'WOM', current_date - 5, 7, 0, _yard_a);
 
   _i1 := pg_temp.make_check(_n1, _yard_a, _insp_a);
   INSERT INTO public.container_port_data (container_number, shipping_line, port_arrival_date, free_days, daily_demurrage, yard_id)
@@ -256,6 +266,50 @@ BEGIN
   PERFORM pg_temp.act_as(_insp_a);
   PERFORM pg_temp.expect_refused('inspector corrects a number',
     pg_temp.rename(_v5, jsonb_build_object('container_number', _n5x)));
+  PERFORM pg_temp.expect_refused('inspector corrects a line',
+    pg_temp.rename(_v6, '{"shipping_line": "SFT"}'::jsonb));
+  PERFORM pg_temp.act_as(_op_a);
+  PERFORM pg_temp.expect_refused('plain operator corrects a line',
+    pg_temp.rename(_v6, '{"shipping_line": "SFT"}'::jsonb));
+
+  -- ── 2b. edit_shipping_line ───────────────────────────────────────────────
+  PERFORM pg_temp.act_as(_liner);
+  PERFORM pg_temp.expect_written('line-granted operator corrects the line of a container in their yard',
+    pg_temp.rename(_v6, '{"shipping_line": "SFT"}'::jsonb), 1);
+
+  PERFORM pg_temp.act_as_postgres();
+  IF (SELECT shipping_line FROM public.containers WHERE container_number = _n6) <> 'SFT' THEN
+    RAISE EXCEPTION 'FAIL the container''s line was not corrected';
+  END IF;
+  IF (SELECT shipping_line FROM public.container_port_data WHERE container_number = _n6 AND yard_id = _yard_a) <> 'SFT' THEN
+    RAISE EXCEPTION 'FAIL the port data''s line did not follow';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.activity_log
+                  WHERE action = 'container_edited' AND container_number = _n6 AND user_id = _liner) THEN
+    RAISE EXCEPTION 'FAIL no activity log row for the line correction';
+  END IF;
+  RAISE NOTICE 'ok: the line and the port data''s line moved, and it was logged';
+
+  PERFORM pg_temp.act_as(_liner);
+  PERFORM pg_temp.expect_refused('line-granted operator corrects the number',
+    pg_temp.rename(_v6, jsonb_build_object('container_number', _n6x)));
+  PERFORM pg_temp.expect_refused('line-granted operator corrects the type',
+    pg_temp.rename(_v6, '{"container_type": "40HC"}'::jsonb));
+  PERFORM pg_temp.expect_refused('line-granted operator corrects a gated-out container''s line',
+    pg_temp.rename(_v2, '{"shipping_line": "SFT"}'::jsonb));
+  PERFORM pg_temp.expect_refused('line-granted operator corrects the line of a container with an earlier visit',
+    pg_temp.rename(_v3, '{"shipping_line": "SFT"}'::jsonb));
+  PERFORM pg_temp.expect_refused('line-granted operator corrects the line in another yard',
+    pg_temp.rename(_v4, '{"shipping_line": "SFT"}'::jsonb));
+
+  -- Both edit grants: number and line in one save, still nothing else.
+  PERFORM pg_temp.act_as_postgres();
+  INSERT INTO public.user_permissions (user_id, permission) VALUES (_liner, 'edit_container_number');
+  PERFORM pg_temp.act_as(_liner);
+  PERFORM pg_temp.expect_written('operator with both edit grants corrects number and line together',
+    pg_temp.rename(_v6, jsonb_build_object('container_number', _n6x, 'shipping_line', 'WOM')), 1);
+  PERFORM pg_temp.expect_refused('operator with both edit grants corrects the type',
+    pg_temp.rename(_v6, '{"container_type": "40HC"}'::jsonb));
 
   -- Unchanged for admins.
   PERFORM pg_temp.act_as(_admin_a);

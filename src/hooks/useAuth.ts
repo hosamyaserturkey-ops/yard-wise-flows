@@ -19,6 +19,8 @@ export type AppRole =
 export type UserPermission =
   /** Correct the number of a container in the account's own yard. */
   | "edit_container_number"
+  /** Correct the shipping line of a container in the account's own yard. */
+  | "edit_shipping_line"
   /** Cancel an approved inspection in the account's own yard. */
   | "cancel_inspection";
 

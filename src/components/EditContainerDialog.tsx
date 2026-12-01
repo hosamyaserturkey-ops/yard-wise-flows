@@ -57,18 +57,19 @@ function formFor(c: Container): Form {
  * gate-in and gate-out details. Every save needs a reason and is written to
  * the activity log field by field (old → new) by the admin_edit_container RPC.
  *
- * With `numberOnly` (an operator granted edit_container_number) it shows the
- * number alone; the RPC refuses any other field for that account.
+ * With `onlyFields` (an operator granted edit_container_number and/or
+ * edit_shipping_line) it shows those fields alone; the RPC refuses any other
+ * field for that account.
  */
 export const EditContainerDialog = ({
   container,
-  numberOnly = false,
+  onlyFields,
   open,
   onOpenChange,
   onSaved,
 }: {
   container: Container;
-  numberOnly?: boolean;
+  onlyFields?: ContainerEditField[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
@@ -80,6 +81,10 @@ export const EditContainerDialog = ({
   const [saving, setSaving] = useState(false);
   const [lines, setLines] = useState<ShippingLineRow[]>([]);
   const gatedOut = !!container.gateOutTime;
+  const limited = !!onlyFields;
+  const shows = (field: ContainerEditField) => !onlyFields || onlyFields.includes(field);
+  const showNumber = shows("container_number");
+  const showLine = shows("shipping_line");
 
   useEffect(() => {
     if (open) {
@@ -89,8 +94,8 @@ export const EditContainerDialog = ({
   }, [open, original]);
 
   useEffect(() => {
-    if (open && !numberOnly && lines.length === 0) fetchShippingLines().then(setLines).catch(() => setLines([]));
-  }, [open, numberOnly, lines.length]);
+    if (open && showLine && lines.length === 0) fetchShippingLines().then(setLines).catch(() => setLines([]));
+  }, [open, showLine, lines.length]);
 
   // The number is compared in the case it is stored in.
   const edited: Partial<Record<ContainerEditField, EditValue>> = {
@@ -102,9 +107,9 @@ export const EditContainerDialog = ({
     yard_row: form.yard_row === original.yard_row ? form.yard_row : normalizeRow(form.yard_row),
   };
   const diff = diffEdits<ContainerEditField>(original, edited);
-  // Number-only sends the number and nothing else, whatever else the form holds.
-  const changes: typeof diff = numberOnly
-    ? ("container_number" in diff ? { container_number: diff.container_number } : {})
+  // A limited edit sends its own fields and nothing else, whatever else the form holds.
+  const changes: typeof diff = onlyFields
+    ? Object.fromEntries(Object.entries(diff).filter(([field]) => onlyFields.includes(field as ContainerEditField)))
     : diff;
   const changeCount = Object.keys(changes).length;
   const numberOk = CONTAINER_NUMBER_REGEX.test(form.container_number.trim().toUpperCase());
@@ -141,44 +146,64 @@ export const EditContainerDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`${numberOnly ? "max-w-md" : "max-w-2xl"} max-h-[90vh] overflow-y-auto`}>
+      <DialogContent className={`${limited ? "max-w-md" : "max-w-2xl"} max-h-[90vh] overflow-y-auto`}>
         <DialogHeader>
           <DialogTitle>
-            {numberOnly ? `Correct number ${container.containerNumber}` : `Edit ${container.containerNumber}`}
+            {limited ? `Correct ${container.containerNumber}` : `Edit ${container.containerNumber}`}
           </DialogTitle>
           <DialogDescription>
-            {numberOnly
-              ? "For a number typed wrong at gate-in. The inspection, port data and history move to the new number. The change is recorded in the activity log with your name and reason."
-              : "Admin correction. Every change is recorded in the activity log with who made it and why."}
+            {limited ? (
+              <>
+                For a {showNumber && showLine ? "number or shipping line" : showNumber ? "number" : "shipping line"}{" "}
+                entered wrong at gate-in.
+                {showNumber && " The inspection, port data and history move to a new number."}
+                {showLine && " The yard\u2019s port data takes a new line."}
+                {" "}The change is recorded in the activity log with your name and reason.
+              </>
+            ) : (
+              "Admin correction. Every change is recorded in the activity log with who made it and why."
+            )}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">
           <section className="space-y-3">
-            {!numberOnly && <h3 className="text-sm font-semibold">Container</h3>}
-            <div className={numberOnly ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 sm:grid-cols-3 gap-3"}>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-container_number">Number</Label>
-                {text("container_number", {
-                  className: "font-mono uppercase",
-                  maxLength: 11,
-                  onChange: (e) => set("container_number")(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "")),
-                })}
-                {!numberOk && <p className="text-xs text-destructive">4 letters followed by 7 digits.</p>}
-              </div>
-              {!numberOnly && (
+            {!limited && <h3 className="text-sm font-semibold">Container</h3>}
+            <div
+              className={
+                !limited
+                  ? "grid grid-cols-1 sm:grid-cols-3 gap-3"
+                  : showNumber && showLine
+                    ? "grid grid-cols-1 sm:grid-cols-2 gap-3"
+                    : "grid grid-cols-1 gap-3"
+              }
+            >
+              {showNumber && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-container_number">Number</Label>
+                  {text("container_number", {
+                    className: "font-mono uppercase",
+                    maxLength: 11,
+                    onChange: (e) => set("container_number")(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "")),
+                  })}
+                  {!numberOk && <p className="text-xs text-destructive">4 letters followed by 7 digits.</p>}
+                </div>
+              )}
+              {showLine && (
+                <div className="space-y-1.5">
+                  <Label>Shipping line</Label>
+                  <Select value={form.shipping_line} onValueChange={set("shipping_line")}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {lineCodes.map((code) => (
+                        <SelectItem key={code} value={code}>{code}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              {!limited && (
                 <>
-                  <div className="space-y-1.5">
-                    <Label>Shipping line</Label>
-                    <Select value={form.shipping_line} onValueChange={set("shipping_line")}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {lineCodes.map((code) => (
-                          <SelectItem key={code} value={code}>{code}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
                   <div className="space-y-1.5">
                     <Label>Type / size</Label>
                     <Select value={form.container_type} onValueChange={set("container_type")}>
@@ -197,7 +222,7 @@ export const EditContainerDialog = ({
             </div>
           </section>
 
-          {!numberOnly && (
+          {!limited && (
             <>
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold">Gate-in</h3>
@@ -246,7 +271,7 @@ export const EditContainerDialog = ({
             </>
           )}
 
-          {gatedOut && !numberOnly && (
+          {gatedOut && !limited && (
             <section className="space-y-3">
               <h3 className="text-sm font-semibold">Gate-out</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -282,7 +307,7 @@ export const EditContainerDialog = ({
               id="edit-reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder={numberOnly ? "e.g. number typed wrong at gate-in" : "e.g. line entered wrong at gate-in"}
+              placeholder={limited ? "e.g. entered wrong at gate-in" : "e.g. line entered wrong at gate-in"}
               rows={2}
             />
           </div>
