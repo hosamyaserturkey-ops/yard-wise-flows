@@ -74,7 +74,7 @@ const gateInErrorMessage = (error: unknown): string => {
 const sizeOf = (type: string | null | undefined) => (type ?? "").slice(0, 2);
 
 const GateIn = () => {
-  const { user, currentYardId, profile, isAdmin, isSuperAdmin, selectedYardId, setSelectedYardId } = useAuth();
+  const { user, currentYardId, profile, isAdmin, isSuperAdmin, hasPermission, selectedYardId, setSelectedYardId } = useAuth();
   const { yards } = useYards();
   const { toast } = useToast();
   const [formData, setFormData] = useState<GateInData>(EMPTY_FORM);
@@ -248,16 +248,12 @@ const GateIn = () => {
 
   // Voiding a mistaken inspection. An approval typed against a wrong container
   // number can never be gated in, so without this it sits in the queue forever.
+  // Admins, and accounts granted cancel_inspection, may do it; it does not let
+  // them gate in without an approval.
+  const canCancelInspection = canOverrideInspection || hasPermission("cancel_inspection");
   const handleCancelInspection = async (item: PendingGateIn, reason: string) => {
-    const yardId = currentYardId();
-    if (!user || !yardId) return;
-    const { ok, error } = await cancelInspection({
-      checkId: item.id,
-      reason,
-      userId: user.id,
-      yardId,
-      containerNumber: item.container_number,
-    });
+    if (!user) return;
+    const { ok, error } = await cancelInspection({ checkId: item.id, reason });
     if (!ok) {
       toast({ title: "Could not cancel", description: error, variant: "destructive" });
       return;
@@ -651,7 +647,7 @@ const GateIn = () => {
             containerType: item.container_type ?? prev.containerType,
           }))
         }
-        canCancel={canOverrideInspection}
+        canCancel={canCancelInspection}
         onCancel={handleCancelInspection}
       />
 

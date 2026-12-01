@@ -56,14 +56,19 @@ function formFor(c: Container): Form {
  * Admin correction of a container and one of its visits: number, line, type,
  * gate-in and gate-out details. Every save needs a reason and is written to
  * the activity log field by field (old → new) by the admin_edit_container RPC.
+ *
+ * With `numberOnly` (an operator granted edit_container_number) it shows the
+ * number alone; the RPC refuses any other field for that account.
  */
 export const EditContainerDialog = ({
   container,
+  numberOnly = false,
   open,
   onOpenChange,
   onSaved,
 }: {
   container: Container;
+  numberOnly?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
@@ -84,8 +89,8 @@ export const EditContainerDialog = ({
   }, [open, original]);
 
   useEffect(() => {
-    if (open && lines.length === 0) fetchShippingLines().then(setLines).catch(() => setLines([]));
-  }, [open, lines.length]);
+    if (open && !numberOnly && lines.length === 0) fetchShippingLines().then(setLines).catch(() => setLines([]));
+  }, [open, numberOnly, lines.length]);
 
   // The number is compared in the case it is stored in.
   const edited: Partial<Record<ContainerEditField, EditValue>> = {
@@ -96,7 +101,11 @@ export const EditContainerDialog = ({
     yard_block: form.yard_block === original.yard_block ? form.yard_block : normalizeBlock(form.yard_block),
     yard_row: form.yard_row === original.yard_row ? form.yard_row : normalizeRow(form.yard_row),
   };
-  const changes = diffEdits<ContainerEditField>(original, edited);
+  const diff = diffEdits<ContainerEditField>(original, edited);
+  // Number-only sends the number and nothing else, whatever else the form holds.
+  const changes: typeof diff = numberOnly
+    ? ("container_number" in diff ? { container_number: diff.container_number } : {})
+    : diff;
   const changeCount = Object.keys(changes).length;
   const numberOk = CONTAINER_NUMBER_REGEX.test(form.container_number.trim().toUpperCase());
   const canSave = changeCount > 0 && numberOk && reason.trim().length >= 3 && !saving;
@@ -132,18 +141,22 @@ export const EditContainerDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className={`${numberOnly ? "max-w-md" : "max-w-2xl"} max-h-[90vh] overflow-y-auto`}>
         <DialogHeader>
-          <DialogTitle>Edit {container.containerNumber}</DialogTitle>
+          <DialogTitle>
+            {numberOnly ? `Correct number ${container.containerNumber}` : `Edit ${container.containerNumber}`}
+          </DialogTitle>
           <DialogDescription>
-            Admin correction. Every change is recorded in the activity log with who made it and why.
+            {numberOnly
+              ? "For a number typed wrong at gate-in. The inspection, port data and history move to the new number. The change is recorded in the activity log with your name and reason."
+              : "Admin correction. Every change is recorded in the activity log with who made it and why."}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">
           <section className="space-y-3">
-            <h3 className="text-sm font-semibold">Container</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {!numberOnly && <h3 className="text-sm font-semibold">Container</h3>}
+            <div className={numberOnly ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 sm:grid-cols-3 gap-3"}>
               <div className="space-y-1.5">
                 <Label htmlFor="edit-container_number">Number</Label>
                 {text("container_number", {
@@ -153,79 +166,87 @@ export const EditContainerDialog = ({
                 })}
                 {!numberOk && <p className="text-xs text-destructive">4 letters followed by 7 digits.</p>}
               </div>
-              <div className="space-y-1.5">
-                <Label>Shipping line</Label>
-                <Select value={form.shipping_line} onValueChange={set("shipping_line")}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {lineCodes.map((code) => (
-                      <SelectItem key={code} value={code}>{code}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Type / size</Label>
-                <Select value={form.container_type} onValueChange={set("container_type")}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {typeCodes.map((code) => (
-                      <SelectItem key={code} value={code}>
-                        {CONTAINER_TYPES.find((t) => t.code === code)?.label ?? code}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {!numberOnly && (
+                <>
+                  <div className="space-y-1.5">
+                    <Label>Shipping line</Label>
+                    <Select value={form.shipping_line} onValueChange={set("shipping_line")}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {lineCodes.map((code) => (
+                          <SelectItem key={code} value={code}>{code}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Type / size</Label>
+                    <Select value={form.container_type} onValueChange={set("container_type")}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {typeCodes.map((code) => (
+                          <SelectItem key={code} value={code}>
+                            {CONTAINER_TYPES.find((t) => t.code === code)?.label ?? code}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              )}
             </div>
           </section>
 
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">Gate-in</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-driver_name">Driver</Label>
-                {text("driver_name")}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-truck_number">Truck</Label>
-                {text("truck_number", { className: "uppercase" })}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-gate_in_time">Time</Label>
-                <DateTimeInput id="edit-gate_in_time" value={form.gate_in_time} onChange={set("gate_in_time")} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-yard_block">Block</Label>
-                  {text("yard_block", { className: "uppercase" })}
+          {!numberOnly && (
+            <>
+              <section className="space-y-3">
+                <h3 className="text-sm font-semibold">Gate-in</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-driver_name">Driver</Label>
+                    {text("driver_name")}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-truck_number">Truck</Label>
+                    {text("truck_number", { className: "uppercase" })}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-gate_in_time">Time</Label>
+                    <DateTimeInput id="edit-gate_in_time" value={form.gate_in_time} onChange={set("gate_in_time")} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-yard_block">Block</Label>
+                      {text("yard_block", { className: "uppercase" })}
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="edit-yard_row">Row</Label>
+                      {text("yard_row", { className: "uppercase" })}
+                    </div>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-yard_row">Row</Label>
-                  {text("yard_row", { className: "uppercase" })}
+              </section>
+
+              <section className="space-y-3">
+                <h3 className="text-sm font-semibold">Port &amp; demurrage</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-port_arrival_date">Port arrival date</Label>
+                    <DateInput id="edit-port_arrival_date" value={form.port_arrival_date} onChange={set("port_arrival_date")} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-free_days">Free days</Label>
+                    {text("free_days", { type: "number", min: 0, max: 365, step: 1 })}
+                  </div>
                 </div>
-              </div>
-            </div>
-          </section>
+                <p className="text-xs text-muted-foreground">
+                  What was recorded for this trip at gate-in. Correcting it doesn&rsquo;t change a demurrage payment already collected.
+                </p>
+              </section>
+            </>
+          )}
 
-          <section className="space-y-3">
-            <h3 className="text-sm font-semibold">Port &amp; demurrage</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-port_arrival_date">Port arrival date</Label>
-                <DateInput id="edit-port_arrival_date" value={form.port_arrival_date} onChange={set("port_arrival_date")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-free_days">Free days</Label>
-                {text("free_days", { type: "number", min: 0, max: 365, step: 1 })}
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              What was recorded for this trip at gate-in. Correcting it doesn&rsquo;t change a demurrage payment already collected.
-            </p>
-          </section>
-
-          {gatedOut && (
+          {gatedOut && !numberOnly && (
             <section className="space-y-3">
               <h3 className="text-sm font-semibold">Gate-out</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -261,7 +282,7 @@ export const EditContainerDialog = ({
               id="edit-reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. line entered wrong at gate-in"
+              placeholder={numberOnly ? "e.g. number typed wrong at gate-in" : "e.g. line entered wrong at gate-in"}
               rows={2}
             />
           </div>

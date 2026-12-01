@@ -49,7 +49,7 @@ const GRADE_COLOR: Record<string, string> = {
 const RECENT_CHECKS = 12;
 
 const PhotoArchive = () => {
-  const { user, currentYardId, isInspector, isAdmin, isSuperAdmin } = useAuth();
+  const { user, currentYardId, isInspector, isAdmin, isSuperAdmin, hasPermission } = useAuth();
   const { toast } = useToast();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get("q") ?? "");
@@ -63,8 +63,10 @@ const PhotoArchive = () => {
   const galleryInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const canAddPhotos = isInspector() || isAdmin() || isSuperAdmin();
-  // Voiding a check is admin-only: it decides whether a container may gate in.
-  const canCancelChecks = isAdmin() || isSuperAdmin();
+  // Voiding a check decides whether a container may gate in, so it is for
+  // admins and accounts granted cancel_inspection (their own yard, which is
+  // all this page lists for them; the RPC checks the yard again).
+  const canCancelChecks = isAdmin() || isSuperAdmin() || hasPermission("cancel_inspection");
   const [pendingCancel, setPendingCancel] = useState<EnrichedCheck | null>(null);
 
   // With fewer than 3 characters typed, show the latest inspections instead
@@ -334,15 +336,7 @@ const PhotoArchive = () => {
         onOpenChange={(o) => !o && setPendingCancel(null)}
         onConfirm={async (reason) => {
           if (!pendingCancel || !user) return;
-          const { ok, error } = await cancelInspection({
-            checkId: pendingCancel.id,
-            reason,
-            userId: user.id,
-            // currentYardId() is null for a super admin viewing all yards, so
-            // the check's own yard is the reliable source here.
-            yardId: pendingCancel.yard_id,
-            containerNumber: pendingCancel.container_number,
-          });
+          const { ok, error } = await cancelInspection({ checkId: pendingCancel.id, reason });
           if (!ok) {
             toast({ title: "Could not cancel", description: error, variant: "destructive" });
             return;
