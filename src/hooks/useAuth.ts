@@ -12,6 +12,16 @@ export type AppRole =
   /** A vehicle manufacturer's login: no yard, sees only its own cars. */
   | "manufacturer_rep";
 
+/**
+ * One admin task granted to a single account on top of its role
+ * (public.user_permissions). The database checks the grant again on every use.
+ */
+export type UserPermission =
+  /** Correct the number of a container in the account's own yard. */
+  | "edit_container_number"
+  /** Cancel an approved inspection in the account's own yard. */
+  | "cancel_inspection";
+
 export interface Profile {
   id: string;
   user_id: string;
@@ -41,6 +51,8 @@ export interface AuthContextType {
   isLineRep: () => boolean;
   isReadOnlyAdmin: () => boolean;
   isManufacturerRep: () => boolean;
+  /** True when this account was granted the permission on top of its role. */
+  hasPermission: (permission: UserPermission) => boolean;
   /** Effective yard scope for reads. Null = all yards (super_admin viewing everything). */
   currentYardId: () => string | null;
   /** Super_admin only: the yard they've selected from the top-bar switcher, or null for "All yards". */

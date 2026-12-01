@@ -274,6 +274,47 @@ changes until the app catches up.
 To undo it, re-apply the `cpd_insert` and `cpd_update` statements from
 `20261011130000_rls_initplan_fk_indexes_policy_merges.sql`.
 
+### Per-user permissions (`20261201120000`)
+
+Some admin tasks can be granted to one account without making it an admin.
+Each grant is a row in `public.user_permissions`:
+
+| Permission | What the account can do |
+|---|---|
+| `edit_container_number` | Correct a container's number, in its own yard, while the container is in the yard on its only visit. Shows a pencil on the container detail with the number field alone. |
+| `cancel_inspection` | Cancel an approved inspection in its own yard, from the Gate In queue or the Photo Archive. |
+
+Both need a reason and are written to the Activity Log under the account's
+name, like an admin's change. Everything else stays admin-only. The migration
+grants both to `laith`.
+
+Grants can't be changed from the app. A super admin adds or removes them in
+the SQL editor:
+
+```sql
+INSERT INTO public.user_permissions (user_id, permission)
+SELECT user_id, 'cancel_inspection' FROM public.profiles WHERE username = 'someone';
+
+DELETE FROM public.user_permissions
+ WHERE permission = 'cancel_inspection'
+   AND user_id = (SELECT user_id FROM public.profiles WHERE username = 'someone');
+```
+
+The account sees the new buttons the next time it signs in or reloads the app.
+
+**Apply the migration before merging.** Admins cancel inspections through the
+new `cancel_inspection()` function too, so if the app goes first, cancelling
+fails for everyone. If the migration goes first, nothing changes until the app
+catches up.
+
+1. Apply `20261201120000_per_user_permissions.sql` the same way as above.
+2. Check it: run `supabase/checks/user_permissions.sql` in the SQL editor. It
+   plays a granted operator, a plain operator, an inspector and admins against
+   renames and cancels in a rolled-back transaction and ends with
+   "user permissions: all checks passed".
+3. Merge the PR. Once Cloudflare has deployed, sign in as `laith`, open a
+   container that is in the yard, and check the pencil shows only the number.
+
 ## 5. Terminal empty-return check (APM Terminals API)
 
 **Terminal Check** (`/terminal-check`, in the sidebar) asks APM Terminals

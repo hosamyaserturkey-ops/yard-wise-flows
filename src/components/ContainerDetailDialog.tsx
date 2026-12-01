@@ -104,7 +104,7 @@ const STATUS_LABEL: Record<string, { label: string; variant: "default" | "outlin
 };
 
 const ContainerDetailDialog = ({ container, open, onOpenChange, onUpdated }: Props) => {
-  const { currentYardId, profile, isAdmin, isSuperAdmin } = useAuth();
+  const { currentYardId, profile, isAdmin, isSuperAdmin, hasPermission } = useAuth();
   const { toast } = useToast();
   const [portData, setPortData] = useState<PortData | null>(null);
   const [inspection, setInspection] = useState<InspectionData | null>(null);
@@ -119,10 +119,16 @@ const ContainerDetailDialog = ({ container, open, onOpenChange, onUpdated }: Pro
   const [deleteOpen, setDeleteOpen] = useState(false);
   // Admins can correct any container, in the yard or gated out; the RPC checks
   // the role again and logs every change with the admin's reason.
-  const canEdit = isAdmin() || isSuperAdmin();
+  const canAdminEdit = isAdmin() || isSuperAdmin();
+  // An account granted edit_container_number corrects the number alone, while
+  // the container is in the yard. The RPC also requires the account's own yard
+  // and no earlier visit, and says so if either is missing.
+  const canEditNumberOnly =
+    !canAdminEdit && hasPermission("edit_container_number") && !!container && !container.gateOutTime;
+  const canEdit = canAdminEdit || canEditNumberOnly;
   // Deleting is for a gate-in made by mistake, so only while the container is
   // still in the yard. A gated-out record is corrected with Edit instead.
-  const canDelete = canEdit && !!container && !container.gateOutTime;
+  const canDelete = canAdminEdit && !!container && !container.gateOutTime;
 
   useEffect(() => {
     if (!open || !container) {
@@ -326,8 +332,8 @@ const ContainerDetailDialog = ({ container, open, onOpenChange, onUpdated }: Pro
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Edit container"
-                title="Edit container"
+                aria-label={canEditNumberOnly ? "Correct container number" : "Edit container"}
+                title={canEditNumberOnly ? "Correct container number" : "Edit container"}
                 className="h-7 w-7 text-muted-foreground hover:text-foreground"
                 onClick={() => setEditOpen(true)}
               >
@@ -679,6 +685,7 @@ const ContainerDetailDialog = ({ container, open, onOpenChange, onUpdated }: Pro
     {canEdit && (
       <EditContainerDialog
         container={container}
+        numberOnly={canEditNumberOnly}
         open={editOpen}
         onOpenChange={setEditOpen}
         onSaved={() => {

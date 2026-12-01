@@ -829,6 +829,24 @@ export type Database = {
         }
         Relationships: []
       }
+      user_permissions: {
+        Row: {
+          granted_at: string
+          permission: string
+          user_id: string
+        }
+        Insert: {
+          granted_at?: string
+          permission: string
+          user_id: string
+        }
+        Update: {
+          granted_at?: string
+          permission?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
@@ -1269,6 +1287,10 @@ export type Database = {
       admin_edit_container: {
         Args: { _changes: Json; _reason: string; _visit_id: string }
         Returns: Json
+      }
+      cancel_inspection: {
+        Args: { _check_id: string; _reason: string }
+        Returns: undefined
       }
       car_lot_edit_car: {
         Args: { _reason?: string; _vehicle: Json; _visit: Json; _visit_id: string }
