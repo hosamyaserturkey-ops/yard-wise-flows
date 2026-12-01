@@ -57,9 +57,9 @@ function formFor(c: Container): Form {
  * gate-in and gate-out details. Every save needs a reason and is written to
  * the activity log field by field (old → new) by the admin_edit_container RPC.
  *
- * With `onlyFields` (an operator granted edit_container_number and/or
- * edit_shipping_line) it shows those fields alone; the RPC refuses any other
- * field for that account.
+ * With `onlyFields` (an operator granted any of edit_container_number,
+ * edit_shipping_line and edit_container_type) it shows those fields alone; the
+ * RPC refuses any other field for that account.
  */
 export const EditContainerDialog = ({
   container,
@@ -85,6 +85,14 @@ export const EditContainerDialog = ({
   const shows = (field: ContainerEditField) => !onlyFields || onlyFields.includes(field);
   const showNumber = shows("container_number");
   const showLine = shows("shipping_line");
+  const showType = shows("container_type");
+  const shownCount = [showNumber, showLine, showType].filter(Boolean).length;
+  // "number", "number or size", "number, shipping line or size"
+  const shownWords = [showNumber && "number", showLine && "shipping line", showType && "size"].filter(
+    (w): w is string => !!w,
+  );
+  const shownList =
+    shownWords.length > 1 ? `${shownWords.slice(0, -1).join(", ")} or ${shownWords[shownWords.length - 1]}` : shownWords[0];
 
   useEffect(() => {
     if (open) {
@@ -146,7 +154,7 @@ export const EditContainerDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`${limited ? "max-w-md" : "max-w-2xl"} max-h-[90vh] overflow-y-auto`}>
+      <DialogContent className={`${limited && shownCount < 3 ? "max-w-md" : "max-w-2xl"} max-h-[90vh] overflow-y-auto`}>
         <DialogHeader>
           <DialogTitle>
             {limited ? `Correct ${container.containerNumber}` : `Edit ${container.containerNumber}`}
@@ -154,10 +162,10 @@ export const EditContainerDialog = ({
           <DialogDescription>
             {limited ? (
               <>
-                For a {showNumber && showLine ? "number or shipping line" : showNumber ? "number" : "shipping line"}{" "}
-                entered wrong at gate-in.
+                For a {shownList} entered wrong at gate-in.
                 {showNumber && " The inspection, port data and history move to a new number."}
-                {showLine && " The yard\u2019s port data takes a new line."}
+                {(showLine || showType) &&
+                  ` The yard\u2019s port data takes a new ${showLine && showType ? "line or size" : showLine ? "line" : "size"}.`}
                 {" "}The change is recorded in the activity log with your name and reason.
               </>
             ) : (
@@ -171,9 +179,9 @@ export const EditContainerDialog = ({
             {!limited && <h3 className="text-sm font-semibold">Container</h3>}
             <div
               className={
-                !limited
+                !limited || shownCount === 3
                   ? "grid grid-cols-1 sm:grid-cols-3 gap-3"
-                  : showNumber && showLine
+                  : shownCount === 2
                     ? "grid grid-cols-1 sm:grid-cols-2 gap-3"
                     : "grid grid-cols-1 gap-3"
               }
@@ -202,22 +210,20 @@ export const EditContainerDialog = ({
                   </Select>
                 </div>
               )}
-              {!limited && (
-                <>
-                  <div className="space-y-1.5">
-                    <Label>Type / size</Label>
-                    <Select value={form.container_type} onValueChange={set("container_type")}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {typeCodes.map((code) => (
-                          <SelectItem key={code} value={code}>
-                            {CONTAINER_TYPES.find((t) => t.code === code)?.label ?? code}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </>
+              {showType && (
+                <div className="space-y-1.5">
+                  <Label>Type / size</Label>
+                  <Select value={form.container_type} onValueChange={set("container_type")}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {typeCodes.map((code) => (
+                        <SelectItem key={code} value={code}>
+                          {CONTAINER_TYPES.find((t) => t.code === code)?.label ?? code}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               )}
             </div>
           </section>

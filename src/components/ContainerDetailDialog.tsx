@@ -121,13 +121,14 @@ const ContainerDetailDialog = ({ container, open, onOpenChange, onUpdated }: Pro
   // Admins can correct any container, in the yard or gated out; the RPC checks
   // the role again and logs every change with the admin's reason.
   const canAdminEdit = isAdmin() || isSuperAdmin();
-  // An account granted edit_container_number and/or edit_shipping_line
-  // corrects those fields alone, while the container is in the yard. The RPC
-  // also requires the account's own yard and no earlier visit, and says so if
-  // either is missing.
+  // An account granted edit_container_number, edit_shipping_line and/or
+  // edit_container_type corrects those fields alone, while the container is in
+  // the yard. The RPC also requires the account's own yard and no earlier
+  // visit, and says so if either is missing.
   const grantedFields: ContainerEditField[] = [
     ...(hasPermission("edit_container_number") ? (["container_number"] as const) : []),
     ...(hasPermission("edit_shipping_line") ? (["shipping_line"] as const) : []),
+    ...(hasPermission("edit_container_type") ? (["container_type"] as const) : []),
   ];
   const canEditGranted =
     !canAdminEdit && grantedFields.length > 0 && !!container && !container.gateOutTime;

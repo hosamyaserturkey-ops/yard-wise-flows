@@ -21,6 +21,8 @@ export type UserPermission =
   | "edit_container_number"
   /** Correct the shipping line of a container in the account's own yard. */
   | "edit_shipping_line"
+  /** Correct the size/type of a container in the account's own yard. */
+  | "edit_container_type"
   /** Cancel an approved inspection in the account's own yard. */
   | "cancel_inspection";
 

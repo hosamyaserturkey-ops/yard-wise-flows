@@ -1,11 +1,12 @@
--- Check: per-user permissions (20261201120000_per_user_permissions.sql and
--- 20261201130000_grant_edit_shipping_line.sql).
+-- Check: per-user permissions (20261201120000_per_user_permissions.sql,
+-- 20261201130000_grant_edit_shipping_line.sql and
+-- 20261201140000_grant_edit_container_type.sql).
 --
 -- An account granted edit_container_number corrects a container's number, one
--- granted edit_shipping_line its line, and one granted cancel_inspection
--- cancels an approved inspection, in its own yard only, through
--- admin_edit_container and cancel_inspection only. Admins keep exactly what
--- they had, and nobody else gains anything.
+-- granted edit_shipping_line its line, one granted edit_container_type its
+-- size/type, and one granted cancel_inspection cancels an approved inspection,
+-- in its own yard only, through admin_edit_container and cancel_inspection
+-- only. Admins keep exactly what they had, and nobody else gains anything.
 --
 -- Run it as the postgres role once that migration is applied: paste it into
 -- the Supabase SQL editor, or
@@ -19,8 +20,9 @@
 -- "user permissions: all checks passed".
 --
 -- Accounts: super admin, admin A, granted gate operator A (number and cancel
--- grants), line-granted gate operator A (line grant, later the number grant
--- too), plain gate operator A, inspector A.
+-- grants), line-granted gate operator A (line grant, later the number and
+-- size grants too), size-granted gate operator A (size grant only), plain gate
+-- operator A, inspector A.
 --
 -- Containers, written as postgres (one visit each unless noted):
 --   C1  yard A, in yard; inspection and port data under its number
@@ -29,6 +31,7 @@
 --   C4  yard B, in yard
 --   C5  yard A, in yard (the admin renames this one)
 --   C6  yard A, in yard, with port data (the line-granted operator's)
+--   C7  yard A, in yard, with port data (the size-granted operator's)
 -- Inspections, approved unless noted:
 --   I2, I4  yard A      I3  yard B      I5  yard A, pending
 
@@ -150,9 +153,10 @@ DECLARE
   _n1 text := 'QZUA' || _d;  _n1x text := 'QZUX' || _d;
   _n2 text := 'QZUB' || _d;  _n3 text := 'QZUC' || _d;
   _n4 text := 'QZUD' || _d;  _n5 text := 'QZUE' || _d;  _n5x text := 'QZUY' || _d;
-  _n6 text := 'QZUF' || _d;  _n6x text := 'QZUZ' || _d;
-  _super uuid; _admin_a uuid; _granted uuid; _liner uuid; _op_a uuid; _insp_a uuid;
-  _v1 uuid; _v2 uuid; _v3 uuid; _v4 uuid; _v5 uuid; _v6 uuid; _c3 uuid;
+  _n6 text := 'QZUF' || _d;  _n6x text := 'QZUZ' || _d;  _n6y text := 'QZUW' || _d;
+  _n7 text := 'QZUG' || _d;
+  _super uuid; _admin_a uuid; _granted uuid; _liner uuid; _sizer uuid; _op_a uuid; _insp_a uuid;
+  _v1 uuid; _v2 uuid; _v3 uuid; _v4 uuid; _v5 uuid; _v6 uuid; _v7 uuid; _c3 uuid;
   _i1 uuid; _i2 uuid; _i3 uuid; _i4 uuid; _i5 uuid;
   _row record;
   _n bigint;
@@ -166,12 +170,14 @@ BEGIN
   _admin_a := pg_temp.make_user(_tag, 'admin',   'admin',       _yard_a);
   _granted := pg_temp.make_user(_tag, 'granted', 'user',        _yard_a);
   _liner   := pg_temp.make_user(_tag, 'liner',   'user',        _yard_a);
+  _sizer   := pg_temp.make_user(_tag, 'sizer',   'user',        _yard_a);
   _op_a    := pg_temp.make_user(_tag, 'op_a',    'user',        _yard_a);
   _insp_a  := pg_temp.make_user(_tag, 'insp',    'inspector',   _yard_a);
 
   INSERT INTO public.user_permissions (user_id, permission) VALUES
     (_granted, 'edit_container_number'), (_granted, 'cancel_inspection'),
-    (_liner, 'edit_shipping_line');
+    (_liner, 'edit_shipping_line'),
+    (_sizer, 'edit_container_type');
 
   _v1 := pg_temp.make_container(_n1, _yard_a, _op_a);
   _v2 := pg_temp.make_container(_n2, _yard_a, _op_a, true);
@@ -184,6 +190,9 @@ BEGIN
   _v6 := pg_temp.make_container(_n6, _yard_a, _op_a);
   INSERT INTO public.container_port_data (container_number, shipping_line, port_arrival_date, free_days, daily_demurrage, yard_id)
   VALUES (_n6, 'WOM', current_date - 5, 7, 0, _yard_a);
+  _v7 := pg_temp.make_container(_n7, _yard_a, _op_a);
+  INSERT INTO public.container_port_data (container_number, shipping_line, container_type, port_arrival_date, free_days, daily_demurrage, yard_id)
+  VALUES (_n7, 'WOM', '20GP', current_date - 5, 7, 0, _yard_a);
 
   _i1 := pg_temp.make_check(_n1, _yard_a, _insp_a);
   INSERT INTO public.container_port_data (container_number, shipping_line, port_arrival_date, free_days, daily_demurrage, yard_id)
@@ -302,14 +311,56 @@ BEGIN
   PERFORM pg_temp.expect_refused('line-granted operator corrects the line in another yard',
     pg_temp.rename(_v4, '{"shipping_line": "SFT"}'::jsonb));
 
-  -- Both edit grants: number and line in one save, still nothing else.
+  -- ── 2c. edit_container_type ──────────────────────────────────────────────
+  PERFORM pg_temp.act_as(_sizer);
+  PERFORM pg_temp.expect_written('size-granted operator corrects the size of a container in their yard',
+    pg_temp.rename(_v7, '{"container_type": "40HC"}'::jsonb), 1);
+
+  PERFORM pg_temp.act_as_postgres();
+  IF (SELECT container_type FROM public.containers WHERE container_number = _n7) <> '40HC' THEN
+    RAISE EXCEPTION 'FAIL the container''s size was not corrected';
+  END IF;
+  IF (SELECT container_type FROM public.container_port_data WHERE container_number = _n7 AND yard_id = _yard_a) <> '40HC' THEN
+    RAISE EXCEPTION 'FAIL the port data''s size did not follow';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.activity_log
+                  WHERE action = 'container_edited' AND container_number = _n7 AND user_id = _sizer) THEN
+    RAISE EXCEPTION 'FAIL no activity log row for the size correction';
+  END IF;
+  RAISE NOTICE 'ok: the size and the port data''s size moved, and it was logged';
+
+  PERFORM pg_temp.act_as(_sizer);
+  PERFORM pg_temp.expect_refused('size-granted operator corrects the line',
+    pg_temp.rename(_v7, '{"shipping_line": "SFT"}'::jsonb));
+  PERFORM pg_temp.expect_refused('size-granted operator corrects the number',
+    pg_temp.rename(_v7, jsonb_build_object('container_number', 'QZVH' || _d)));
+  PERFORM pg_temp.expect_refused('size-granted operator corrects a gated-out container''s size',
+    pg_temp.rename(_v2, '{"container_type": "40HC"}'::jsonb));
+  PERFORM pg_temp.expect_refused('size-granted operator corrects the size of a container with an earlier visit',
+    pg_temp.rename(_v3, '{"container_type": "40HC"}'::jsonb));
+  PERFORM pg_temp.expect_refused('size-granted operator corrects the size in another yard',
+    pg_temp.rename(_v4, '{"container_type": "40HC"}'::jsonb));
+  PERFORM pg_temp.act_as(_op_a);
+  PERFORM pg_temp.expect_refused('plain operator corrects a size',
+    pg_temp.rename(_v7, '{"container_type": "20GP"}'::jsonb));
+
+  -- Two, then all three edit grants in one save, still nothing else.
   PERFORM pg_temp.act_as_postgres();
   INSERT INTO public.user_permissions (user_id, permission) VALUES (_liner, 'edit_container_number');
   PERFORM pg_temp.act_as(_liner);
-  PERFORM pg_temp.expect_written('operator with both edit grants corrects number and line together',
+  PERFORM pg_temp.expect_written('operator with number and line grants corrects both together',
     pg_temp.rename(_v6, jsonb_build_object('container_number', _n6x, 'shipping_line', 'WOM')), 1);
-  PERFORM pg_temp.expect_refused('operator with both edit grants corrects the type',
+  PERFORM pg_temp.expect_refused('operator with number and line grants corrects the size',
     pg_temp.rename(_v6, '{"container_type": "40HC"}'::jsonb));
+  PERFORM pg_temp.act_as_postgres();
+  INSERT INTO public.user_permissions (user_id, permission) VALUES (_liner, 'edit_container_type');
+  PERFORM pg_temp.act_as(_liner);
+  PERFORM pg_temp.expect_written('operator with all three edit grants corrects number, line and size together',
+    pg_temp.rename(_v6, jsonb_build_object('container_number', _n6y, 'shipping_line', 'SFT', 'container_type', '40HC')), 1);
+  PERFORM pg_temp.expect_refused('operator with all three edit grants corrects the driver',
+    pg_temp.rename(_v6, '{"driver_name": "SOMEONE"}'::jsonb));
+  PERFORM pg_temp.expect_refused('operator with all three edit grants corrects the gate-in time',
+    pg_temp.rename(_v6, jsonb_build_object('gate_in_time', now() - interval '4 days')));
 
   -- Unchanged for admins.
   PERFORM pg_temp.act_as(_admin_a);
