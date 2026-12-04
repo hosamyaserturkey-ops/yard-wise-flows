@@ -39,6 +39,7 @@ import { DemurrageTierRulesTable } from "@/components/gate-in/DemurrageTierRules
 import {
   calculateDemurrage,
   hasDemurrageRules,
+  freeDaysChoicesFor,
   isDemurrageSettledForTrip,
   firstGateInOfTrip,
   DEMURRAGE_RULES,
@@ -180,14 +181,20 @@ const GateIn = () => {
   const onList = portDataFound && listData != null && !listTripDone;
   const listLocked = onList && !override;
   // Free days: the port list's, else the line's standard. Only an admin
-  // override can set another figure.
+  // override can set another figure. A line with more than one allowance
+  // (WEL: 14 or 21) has the operator pick one for an unlisted container, and
+  // gate-in waits until they have.
   const typedFreeDays = Number.parseInt(formData.freeDays, 10);
+  const freeDaysChoices = freeDaysChoicesFor(formData.shippingLine);
+  const pickFreeDays = !onList && !override && freeDaysChoices != null;
+  const pickedFreeDays = pickFreeDays && freeDaysChoices.includes(typedFreeDays) ? typedFreeDays : null;
+  const freeDaysReady = !pickFreeDays || pickedFreeDays != null;
   const effectiveFreeDays =
     override && !Number.isNaN(typedFreeDays) && typedFreeDays >= 0
       ? typedFreeDays
       : onList
         ? listData.free_days
-        : lineRule?.freeDays ?? 7;
+        : pickedFreeDays ?? lineRule?.freeDays ?? 7;
   // The inspection recorded a different length than the line's list.
   const listSizeConflict =
     onList &&
@@ -198,7 +205,7 @@ const GateIn = () => {
   // Tiered demurrage calculation — capped at this trip's first gate-in so
   // demurrage stops accruing once the container has been picked up from the port.
   const demurragePreview = useMemo(() => {
-    if (!formData.portArrivalDate || !formData.containerType) return null;
+    if (!formData.portArrivalDate || !formData.containerType || !freeDaysReady) return null;
     const asOf = tripGateIn ?? new Date();
     return calculateDemurrage(
       formData.shippingLine,
@@ -213,6 +220,7 @@ const GateIn = () => {
     formData.shippingLine,
     tripGateIn,
     effectiveFreeDays,
+    freeDaysReady,
   ]);
 
   // A second look for plates that aren't the local 7 digits; never blocks.
@@ -270,7 +278,7 @@ const GateIn = () => {
   // valid, non-future arrival date to anchor the demurrage clock.
   const lineChargesDemurrage = hasDemurrageRules(formData.shippingLine);
   const portDataComplete =
-    !lineChargesDemurrage || (!!formData.portArrivalDate && !portArrivalIsFuture);
+    !lineChargesDemurrage || (!!formData.portArrivalDate && !portArrivalIsFuture && freeDaysReady);
 
   const showNoPortDataWarning = lookupDone && !portDataFound && lineChargesDemurrage;
 
@@ -846,8 +854,10 @@ const GateIn = () => {
                       {formData.containerNumber.trim().toUpperCase()} isn&rsquo;t on {formData.shippingLine}&rsquo;s port list
                     </AlertTitle>
                     <AlertDescription>
-                      Check with {formData.shippingLine} before accepting it. If they confirm, enter the port arrival date below —
-                      demurrage uses {formData.shippingLine}&rsquo;s standard {lineRule?.freeDays} free days.
+                      Check with {formData.shippingLine} before accepting it. If they confirm, enter the port arrival date below
+                      {freeDaysChoices
+                        ? ` and choose its free days (${freeDaysChoices.join(" or ")}).`
+                        : ` \u2014 demurrage uses ${formData.shippingLine}\u2019s standard ${lineRule?.freeDays} free days.`}
                     </AlertDescription>
                   </Alert>
                 ) : (
@@ -885,20 +895,40 @@ const GateIn = () => {
 
                     <div className="space-y-2">
                       <Label htmlFor="freeDays">Free Days *</Label>
-                      <Input
-                        id="freeDays"
-                        type="number"
-                        min="0"
-                        max="365"
-                        value={override ? formData.freeDays : String(effectiveFreeDays)}
-                        onChange={(e) => setFormData({ ...formData, freeDays: e.target.value })}
-                        disabled={!override}
-                      />
+                      {pickFreeDays ? (
+                        <Select
+                          value={pickedFreeDays != null ? String(pickedFreeDays) : ""}
+                          onValueChange={(v) => setFormData({ ...formData, freeDays: v })}
+                        >
+                          <SelectTrigger id="freeDays">
+                            <SelectValue placeholder="Choose free days" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {freeDaysChoices.map((n) => (
+                              <SelectItem key={n} value={String(n)}>
+                                {n} days
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input
+                          id="freeDays"
+                          type="number"
+                          min="0"
+                          max="365"
+                          value={override ? formData.freeDays : String(effectiveFreeDays)}
+                          onChange={(e) => setFormData({ ...formData, freeDays: e.target.value })}
+                          disabled={!override}
+                        />
+                      )}
                       {lineRule && (
                         <p className="text-xs text-muted-foreground">
-                          {onList
-                            ? `From the port list · ${formData.shippingLine} standard: ${lineRule.freeDays} days`
-                            : `${formData.shippingLine} standard: ${lineRule.freeDays} days`}
+                          {pickFreeDays
+                            ? `${formData.shippingLine} gives ${freeDaysChoices.join(" or ")} free days. Choose the one for this container.`
+                            : onList
+                              ? `From the port list · ${formData.shippingLine} standard: ${lineRule.freeDays} days`
+                              : `${formData.shippingLine} standard: ${lineRule.freeDays} days`}
                         </p>
                       )}
                     </div>
@@ -1061,9 +1091,11 @@ const GateIn = () => {
                           ? "Enter Port Arrival Date"
                           : portArrivalIsFuture
                             ? "Invalid Port Arrival Date"
-                            : inspectionAdminOverride
-                              ? "Gate In (Admin Override) & Print"
-                              : "Gate In & Print Receipt"}
+                            : lineChargesDemurrage && !freeDaysReady
+                              ? "Choose Free Days"
+                              : inspectionAdminOverride
+                                ? "Gate In (Admin Override) & Print"
+                                : "Gate In & Print Receipt"}
               </Button>
             </div>
           </form>

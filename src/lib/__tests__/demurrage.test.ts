@@ -10,6 +10,7 @@ import {
   isDemurrageSettledForTrip,
   toDemurrageContainerType,
   DEMURRAGE_CHARGED_FROM,
+  freeDaysChoicesFor,
   DEMURRAGE_RULES,
   USD_TO_JOD,
 } from "../demurrage";
@@ -42,6 +43,7 @@ describe("hasDemurrageRules", () => {
     expect(hasDemurrageRules("HKY")).toBe(true);
     expect(hasDemurrageRules("MHL")).toBe(true);
     expect(hasDemurrageRules("OSC")).toBe(true);
+    expect(hasDemurrageRules("WEL")).toBe(true);
   });
 
   it("rejects unknown lines", () => {
@@ -156,7 +158,7 @@ describe("calculateDemurrage — tiered totals", () => {
   });
 
   it("reports the configured free days", () => {
-    for (const line of ["SLG", "SLD", "WOM", "SFT", "EEL", "OVP", "HKY", "MHL", "OSC"] as const) {
+    for (const line of ["SLG", "SLD", "WOM", "SFT", "EEL", "OVP", "HKY", "MHL", "OSC", "WEL"] as const) {
       const r = calculateDemurrage(line, "20FT", "2026-01-01", d("2026-01-02"));
       expect(r.freeDays).toBe(DEMURRAGE_RULES[line].freeDays);
     }
@@ -313,6 +315,44 @@ describe("OVP, HKY, MHL and OSC — WOM's tariff", () => {
     expect(calculateDemurrage("OVP", "20GP", "2026-01-01", d("2026-02-04")).totalUSD).toBe(700);
     expect(calculateDemurrage("HKY", "40HC", "2026-01-01", d("2026-02-04")).totalUSD).toBe(1400);
     expect(calculateDemurrage("MHL", "40HC", "2026-01-01", d("2026-02-04")).totalUSD).toBe(1400);
+  });
+});
+
+describe("WEL — 14 or 21 free days, then $60 (20ft) / $120 (40ft)", () => {
+  it("gives 14 free days when the port list doesn't say otherwise", () => {
+    expect(DEMURRAGE_RULES.WEL.freeDays).toBe(14);
+    const r = calculateDemurrage("WEL", "20GP", "2026-01-01", d("2026-01-14"));
+    expect(r).toMatchObject({ daysElapsed: 14, freeDays: 14, totalUSD: 0 });
+  });
+
+  it("charges $60 a day for a 20ft and $120 for a 40ft from day 15", () => {
+    expect(calculateDemurrage("WEL", "20GP", "2026-01-01", d("2026-01-15")).totalUSD).toBe(60);
+    expect(calculateDemurrage("WEL", "40HC", "2026-01-01", d("2026-01-15")).totalUSD).toBe(120);
+    // 24 days: 10 charged.
+    const r = calculateDemurrage("WEL", "20GP", "2026-01-01", d("2026-01-24"));
+    expect(r.breakdown).toEqual([{ period: "Day 15+", days: 10, rateUSD: 60, subtotalUSD: 600 }]);
+    expect(r.totalJOD).toBe(427.2);
+    expect(calculateDemurrage("WEL", "40HC", "2026-01-01", d("2026-01-24")).totalUSD).toBe(1200);
+  });
+
+  it("charges from day 22 when the port list gives 21 free days", () => {
+    expect(calculateDemurrage("WEL", "20GP", "2026-01-01", d("2026-01-21"), 21).totalUSD).toBe(0);
+    // 24 days: 3 charged.
+    const r = calculateDemurrage("WEL", "20GP", "2026-01-01", d("2026-01-24"), 21);
+    expect(r.breakdown).toEqual([{ period: "Day 22+", days: 3, rateUSD: 60, subtotalUSD: 180 }]);
+    expect(calculateDemurrage("WEL", "40HC", "2026-01-01", d("2026-01-24"), 21).totalUSD).toBe(360);
+  });
+
+  it("is charged from the start, with no start date", () => {
+    expect(DEMURRAGE_CHARGED_FROM.WEL).toBeUndefined();
+  });
+
+  it("has Gate In ask for 14 or 21 when a container isn't on the port list", () => {
+    expect(freeDaysChoicesFor("WEL")).toEqual([14, 21]);
+    // Lines with one standard, and unknown lines, have nothing to pick.
+    expect(freeDaysChoicesFor("WOM")).toBeNull();
+    expect(freeDaysChoicesFor("7Seas")).toBeNull();
+    expect(freeDaysChoicesFor("")).toBeNull();
   });
 });
 
