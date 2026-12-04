@@ -14,7 +14,8 @@ export type DemurrageShippingLine =
   | "OVP"
   | "HKY"
   | "MHL"
-  | "OSC";
+  | "OSC"
+  | "WEL";
 
 export interface DemurrageTier {
   // Inclusive start day, inclusive end day (null = open-ended).
@@ -110,6 +111,16 @@ export const DEMURRAGE_RULES: Record<
     tiers: [
       { fromDay: 1, toDay: 21, rate20: 0, rate40: 0, label: "Days 1-21 (Free)" },
       { fromDay: 22, toDay: null, rate20: 50, rate40: 100, label: "Day 22+" },
+    ],
+  },
+  // WEL gives a container 14 or 21 free days; its port list says which, and
+  // 14 applies when a container isn't on the list. After that a flat
+  // $60/day (20ft) or $120/day (40ft).
+  WEL: {
+    freeDays: 14,
+    tiers: [
+      { fromDay: 1, toDay: 14, rate20: 0, rate40: 0, label: "Days 1-14 (Free)" },
+      { fromDay: 15, toDay: null, rate20: 60, rate40: 120, label: "Day 15+" },
     ],
   },
   // EEL charges far more than the other lines — 200-350 USD/day against their

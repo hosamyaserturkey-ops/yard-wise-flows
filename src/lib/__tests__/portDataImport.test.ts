@@ -89,6 +89,26 @@ describe("parsePortRows", () => {
     );
   });
 
+  it("imports a WEL list, keeping each container's 14 or 21 free days", () => {
+    const parsed = parsePortRows(
+      [row(2, { ...base, "Free Days": 14 }), row(3, { ...base, "Container Id": "ZONU0248153", "Free Days": 21 })],
+      { defaultLine: "WEL" },
+    );
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.records.map((r) => [r.shipping_line, r.free_days])).toEqual([
+      ["WEL", 14],
+      ["WEL", 21],
+    ]);
+  });
+
+  it("defaults a WEL row with no free days to 14", () => {
+    const { "Free Days": _omit, ...noFree } = base;
+    const parsed = parsePortRows([row(2, noFree)], { defaultLine: "WEL" });
+    expect(parsed.records[0]).toEqual(
+      expect.objectContaining({ shipping_line: "WEL", free_days: 14, freeDaysDefaulted: true }),
+    );
+  });
+
   it("skips lines that aren't charged demurrage", () => {
     const parsed = parsePortRows([row(2, { ...base, Line: "7seas" })], { defaultLine: null });
     expect(parsed.errors[0].message).toMatch(/7Seas isn't charged/);
