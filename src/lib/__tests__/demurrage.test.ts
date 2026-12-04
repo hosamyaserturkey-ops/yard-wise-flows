@@ -10,6 +10,7 @@ import {
   isDemurrageSettledForTrip,
   toDemurrageContainerType,
   DEMURRAGE_CHARGED_FROM,
+  freeDaysChoicesFor,
   DEMURRAGE_RULES,
   USD_TO_JOD,
 } from "../demurrage";
@@ -344,6 +345,14 @@ describe("WEL — 14 or 21 free days, then $60 (20ft) / $120 (40ft)", () => {
 
   it("is charged from the start, with no start date", () => {
     expect(DEMURRAGE_CHARGED_FROM.WEL).toBeUndefined();
+  });
+
+  it("has Gate In ask for 14 or 21 when a container isn't on the port list", () => {
+    expect(freeDaysChoicesFor("WEL")).toEqual([14, 21]);
+    // Lines with one standard, and unknown lines, have nothing to pick.
+    expect(freeDaysChoicesFor("WOM")).toBeNull();
+    expect(freeDaysChoicesFor("7Seas")).toBeNull();
+    expect(freeDaysChoicesFor("")).toBeNull();
   });
 });
 

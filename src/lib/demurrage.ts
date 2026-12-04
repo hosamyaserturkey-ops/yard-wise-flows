@@ -50,7 +50,16 @@ export interface DemurrageResult {
 // Tier definitions. Day numbering starts at 1 = port arrival day.
 export const DEMURRAGE_RULES: Record<
   DemurrageShippingLine,
-  { freeDays: number; tiers: DemurrageTier[] }
+  {
+    freeDays: number;
+    tiers: DemurrageTier[];
+    /**
+     * Free-day allowances the line gives, when it has more than one. Gate In
+     * asks the operator to pick one for a container that isn't on the line's
+     * port list; freeDays stays the fallback everywhere else.
+     */
+    freeDaysChoices?: readonly number[];
+  }
 > = {
   SLG: {
     freeDays: 14,
@@ -113,11 +122,12 @@ export const DEMURRAGE_RULES: Record<
       { fromDay: 22, toDay: null, rate20: 50, rate40: 100, label: "Day 22+" },
     ],
   },
-  // WEL gives a container 14 or 21 free days; its port list says which, and
-  // 14 applies when a container isn't on the list. After that a flat
-  // $60/day (20ft) or $120/day (40ft).
+  // WEL gives a container 14 or 21 free days. Its port list says which; for a
+  // container that isn't on the list, the operator gating it in picks one.
+  // After that a flat $60/day (20ft) or $120/day (40ft).
   WEL: {
     freeDays: 14,
+    freeDaysChoices: [14, 21],
     tiers: [
       { fromDay: 1, toDay: 14, rate20: 0, rate40: 0, label: "Days 1-14 (Free)" },
       { fromDay: 15, toDay: null, rate20: 60, rate40: 120, label: "Day 15+" },
@@ -160,6 +170,13 @@ export const hasDemurrageRules = (
   shippingLine: string,
 ): shippingLine is DemurrageShippingLine =>
   Object.prototype.hasOwnProperty.call(DEMURRAGE_RULES, shippingLine);
+
+/**
+ * The free-day allowances an operator picks from at Gate In for a container
+ * that isn't on the line's port list. Null when the line has one standard.
+ */
+export const freeDaysChoicesFor = (shippingLine: string): readonly number[] | null =>
+  hasDemurrageRules(shippingLine) ? DEMURRAGE_RULES[shippingLine].freeDaysChoices ?? null : null;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
