@@ -12,14 +12,19 @@ import { AlertTriangle, DollarSign, CheckCircle2, CreditCard, Banknote } from "l
 import { useState } from "react";
 import { formatJod } from "@/lib/accounting";
 
-// One service fee for every shipping line (WOM's 5 JOD ended 5 Dec 2026). The
-// whole fee is the yard's earning — demurrage is separate and owed to the
-// shipping line in full. Payments already collected keep the fee stored on them.
+// The service fee is the yard's earning — demurrage is separate and owed to
+// the shipping line in full. Payments already collected keep the fee stored on
+// them, so changing a figure here never rewrites history.
 const SERVICE_FEE = 7;
 
-// Takes the line so callers needn't change if a line ever gets its own fee again.
-export const getServiceFeeConfig = (_shippingLine?: string | null) => ({
-  total: SERVICE_FEE,
+// Lines charged something other than SERVICE_FEE. WOM was 5 until 5 Dec 2026
+// and is 7 since; WEL is 5.
+const SERVICE_FEE_BY_LINE: Record<string, number> = {
+  WEL: 5,
+};
+
+export const getServiceFeeConfig = (shippingLine?: string | null) => ({
+  total: (shippingLine ? SERVICE_FEE_BY_LINE[shippingLine] : undefined) ?? SERVICE_FEE,
 });
 
 interface DemurrageCollectionDialogProps {
