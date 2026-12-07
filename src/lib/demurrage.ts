@@ -15,7 +15,8 @@ export type DemurrageShippingLine =
   | "HKY"
   | "MHL"
   | "OSC"
-  | "WEL";
+  | "WEL"
+  | "BML";
 
 export interface DemurrageTier {
   // Inclusive start day, inclusive end day (null = open-ended).
@@ -131,6 +132,19 @@ export const DEMURRAGE_RULES: Record<
     tiers: [
       { fromDay: 1, toDay: 14, rate20: 0, rate40: 0, label: "Days 1-14 (Free)" },
       { fromDay: 15, toDay: null, rate20: 60, rate40: 120, label: "Day 15+" },
+    ],
+  },
+  // BML's import detention tariff: 14 free days, then four slabs, each a daily
+  // rate. The sheet lists the third slab as "21-27 Days", overlapping the
+  // second (18-21); day 21 stays in the second slab, so the third is 22-27.
+  BML: {
+    freeDays: 14,
+    tiers: [
+      { fromDay: 1, toDay: 14, rate20: 0, rate40: 0, label: "Days 1-14 (Free)" },
+      { fromDay: 15, toDay: 17, rate20: 125, rate40: 200, label: "Days 15-17" },
+      { fromDay: 18, toDay: 21, rate20: 180, rate40: 280, label: "Days 18-21" },
+      { fromDay: 22, toDay: 27, rate20: 225, rate40: 350, label: "Days 22-27" },
+      { fromDay: 28, toDay: null, rate20: 350, rate40: 450, label: "Day 28+" },
     ],
   },
   // EEL charges far more than the other lines — 200-350 USD/day against their
