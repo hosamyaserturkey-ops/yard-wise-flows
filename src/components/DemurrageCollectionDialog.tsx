@@ -18,9 +18,10 @@ import { formatJod } from "@/lib/accounting";
 const SERVICE_FEE = 7;
 
 // Lines charged something other than SERVICE_FEE. WOM was 5 until 5 Dec 2026
-// and is 7 since; WEL is 5.
+// and is 7 since; WEL and BML are 5.
 const SERVICE_FEE_BY_LINE: Record<string, number> = {
   WEL: 5,
+  BML: 5,
 };
 
 export const getServiceFeeConfig = (shippingLine?: string | null) => ({

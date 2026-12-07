@@ -15,6 +15,7 @@ export const SHIPPING_LINES = [
   "MHL",
   "OSC",
   "WEL",
+  "BML",
 ] as const;
 
 export type ShippingLine = (typeof SHIPPING_LINES)[number] | string;

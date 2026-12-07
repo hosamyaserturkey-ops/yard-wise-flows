@@ -44,6 +44,7 @@ describe("hasDemurrageRules", () => {
     expect(hasDemurrageRules("MHL")).toBe(true);
     expect(hasDemurrageRules("OSC")).toBe(true);
     expect(hasDemurrageRules("WEL")).toBe(true);
+    expect(hasDemurrageRules("BML")).toBe(true);
   });
 
   it("rejects unknown lines", () => {
@@ -158,7 +159,7 @@ describe("calculateDemurrage — tiered totals", () => {
   });
 
   it("reports the configured free days", () => {
-    for (const line of ["SLG", "SLD", "WOM", "SFT", "EEL", "OVP", "HKY", "MHL", "OSC", "WEL"] as const) {
+    for (const line of ["SLG", "SLD", "WOM", "SFT", "EEL", "OVP", "HKY", "MHL", "OSC", "WEL", "BML"] as const) {
       const r = calculateDemurrage(line, "20FT", "2026-01-01", d("2026-01-02"));
       expect(r.freeDays).toBe(DEMURRAGE_RULES[line].freeDays);
     }
@@ -353,6 +354,62 @@ describe("WEL — 14 or 21 free days, then $60 (20ft) / $120 (40ft)", () => {
     expect(freeDaysChoicesFor("WOM")).toBeNull();
     expect(freeDaysChoicesFor("7Seas")).toBeNull();
     expect(freeDaysChoicesFor("")).toBeNull();
+  });
+});
+
+// BML's import detention tariff: 14 days free, then slabs 15-17, 18-21,
+// 22-27 and 28+, each a daily rate for 20ft / 40ft.
+describe("BML — 14 free days, then four daily slabs", () => {
+  const ARRIVAL = "2026-01-01";
+
+  it("stays free through day 14", () => {
+    expect(DEMURRAGE_RULES.BML.freeDays).toBe(14);
+    const r = calculateDemurrage("BML", "20GP", ARRIVAL, d("2026-01-14"));
+    expect(r).toMatchObject({ daysElapsed: 14, freeDays: 14, totalUSD: 0, breakdown: [] });
+  });
+
+  it("charges $125 (20ft) / $200 (40ft) a day for days 15-17", () => {
+    expect(calculateDemurrage("BML", "20GP", ARRIVAL, d("2026-01-15")).totalUSD).toBe(125);
+    expect(calculateDemurrage("BML", "40HC", ARRIVAL, d("2026-01-15")).totalUSD).toBe(200);
+    // Day 17: 3 × $125 = $375; 3 × $200 = $600.
+    expect(calculateDemurrage("BML", "20GP", ARRIVAL, d("2026-01-17")).totalUSD).toBe(375);
+    expect(calculateDemurrage("BML", "40HC", ARRIVAL, d("2026-01-17")).totalUSD).toBe(600);
+  });
+
+  it("keeps day 21 in the second slab ($180 / $280)", () => {
+    // Day 21: 3 × 125 + 4 × 180 = 1095; 3 × 200 + 4 × 280 = 1720.
+    const r = calculateDemurrage("BML", "20GP", ARRIVAL, d("2026-01-21"));
+    expect(r.breakdown).toEqual([
+      { period: "Days 15-17", days: 3, rateUSD: 125, subtotalUSD: 375 },
+      { period: "Days 18-21", days: 4, rateUSD: 180, subtotalUSD: 720 },
+    ]);
+    expect(r.totalUSD).toBe(1095);
+    expect(calculateDemurrage("BML", "40HC", ARRIVAL, d("2026-01-21")).totalUSD).toBe(1720);
+  });
+
+  it("charges $225 / $350 a day for days 22-27", () => {
+    // Day 27: 1095 + 6 × 225 = 2445; 1720 + 6 × 350 = 3820.
+    expect(calculateDemurrage("BML", "20GP", ARRIVAL, d("2026-01-27")).totalUSD).toBe(2445);
+    expect(calculateDemurrage("BML", "40HC", ARRIVAL, d("2026-01-27")).totalUSD).toBe(3820);
+  });
+
+  it("charges $350 / $450 a day from day 28", () => {
+    // Day 30: 2445 + 3 × 350 = 3495; 3820 + 3 × 450 = 5170.
+    const r = calculateDemurrage("BML", "20GP", ARRIVAL, d("2026-01-30"));
+    expect(r.breakdown.map((b) => [b.period, b.days, b.rateUSD])).toEqual([
+      ["Days 15-17", 3, 125],
+      ["Days 18-21", 4, 180],
+      ["Days 22-27", 6, 225],
+      ["Day 28+", 3, 350],
+    ]);
+    expect(r.totalUSD).toBe(3495);
+    expect(r.totalJOD).toBe(Math.round(3495 * USD_TO_JOD * 100) / 100);
+    expect(calculateDemurrage("BML", "40HC", ARRIVAL, d("2026-01-30")).totalUSD).toBe(5170);
+  });
+
+  it("has one free-day standard and no start date", () => {
+    expect(freeDaysChoicesFor("BML")).toBeNull();
+    expect(DEMURRAGE_CHARGED_FROM.BML).toBeUndefined();
   });
 });
 
