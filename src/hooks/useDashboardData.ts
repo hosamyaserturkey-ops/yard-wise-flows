@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Container as ContainerType } from "@/types/container";
 import { calculateDemurrage, hasDemurrageRules } from "@/lib/demurrage";
-import { mapVisit, VISIT_WITH_CONTAINER, type VisitJoinRow } from "@/lib/containerMap";
+import { fetchDashboardVisits, fetchDemurrageInputs } from "@/lib/dashboardData";
 import type { DemurrageInfo } from "@/components/dashboard/KanbanColumn";
 
 /**
@@ -17,18 +17,7 @@ export function useDashboardData(currentYardId: () => string | null) {
 
   const fetchContainers = useCallback(async () => {
     try {
-      const { data, error } = await supabase
-        .from("container_visits")
-        .select(VISIT_WITH_CONTAINER)
-        .order("gate_in_time", { ascending: false });
-
-      if (error) throw error;
-
-      const formatted: ContainerType[] = (data ?? []).map((row) =>
-        mapVisit(row as unknown as VisitJoinRow),
-      );
-
-      setContainers(formatted);
+      setContainers(await fetchDashboardVisits());
       setLastUpdated(new Date());
     } catch (err) {
       console.error("Error fetching containers:", err);
@@ -51,28 +40,21 @@ export function useDashboardData(currentYardId: () => string | null) {
 
     const numbers = containers.map((c) => c.containerNumber);
 
+    let cancelled = false;
+
     (async () => {
-      const yardId = currentYardId();
-      let portQuery = supabase
-        .from("container_port_data")
-        .select("container_number, port_arrival_date, free_days, shipping_line, yard_id")
-        .in("container_number", numbers);
-      if (yardId) portQuery = portQuery.eq("yard_id", yardId);
+      let inputs: Awaited<ReturnType<typeof fetchDemurrageInputs>>;
+      try {
+        inputs = await fetchDemurrageInputs(numbers, currentYardId());
+      } catch (err) {
+        console.error("Error loading demurrage info:", err);
+        return;
+      }
+      if (cancelled) return;
 
-      const [portRes, payRes] = await Promise.all([
-        portQuery,
-        supabase
-          .from("demurrage_payments")
-          .select("container_number, total_collected")
-          .in("container_number", numbers)
-          .is("voided_at", null),
-      ]);
-
-      const portByNum = new Map(
-        (portRes.data ?? []).map((r) => [r.container_number, r]),
-      );
+      const portByNum = new Map(inputs.port.map((r) => [r.container_number, r]));
       const paidByNum = new Map<string, number>();
-      (payRes.data ?? []).forEach((p) =>
+      inputs.payments.forEach((p) =>
         paidByNum.set(
           p.container_number,
           (paidByNum.get(p.container_number) ?? 0) + Number(p.total_collected ?? 0),
@@ -102,6 +84,12 @@ export function useDashboardData(currentYardId: () => string | null) {
       }
       setDemurrageMap(map);
     })();
+
+    // A realtime refetch can start a newer lookup before this one finishes;
+    // don't let the older result overwrite it.
+    return () => {
+      cancelled = true;
+    };
   }, [containers, currentYardId]);
 
   // Real-time subscription
