@@ -23,14 +23,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Container as ContainerType } from "@/types/container";
 import { CONTAINER_TYPES } from "@/lib/containerTypes";
-import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SHIPPING_LINES } from "@/lib/shippingLines";
 import type { ShippingLine } from "@/lib/shippingLines";
-import { mapVisit, VISIT_WITH_CONTAINER, type VisitJoinRow } from "@/lib/containerMap";
+import { fetchAllVisits, fetchPaymentsFor, sumPaidByContainer } from "@/lib/visitData";
 import { useAuth } from "@/hooks/useAuth";
 import {
   buildDriversReport,
@@ -93,34 +92,17 @@ const Reports = () => {
 
   const fetchContainers = useCallback(async () => {
     try {
-      const { data, error } = await supabase
-        .from('container_visits')
-        .select(VISIT_WITH_CONTAINER)
-        .order('gate_in_time', { ascending: false });
-
-      if (error) throw error;
-
-      const formattedContainers: ContainerType[] = (data ?? []).map((row) =>
-        mapVisit(row as unknown as VisitJoinRow)
-      );
+      // Every visit, paged: a single select stopped at the newest 1,000, so
+      // the totals, fees and demurrage collected all came out short.
+      const formattedContainers = await fetchAllVisits();
 
       setContainers(formattedContainers);
       setFilteredContainers(formattedContainers);
 
-      // Fetch demurrage payments for these containers
+      // Demurrage collected per container, looked up a batch of numbers at a time.
       const numbers = formattedContainers.map((c) => c.containerNumber);
       if (numbers.length > 0) {
-        const { data: paymentsData } = await supabase
-          .from("demurrage_payments")
-          .select("container_number, total_collected")
-          .in("container_number", numbers)
-          .is("voided_at", null);
-        const paidMap: Record<string, number> = {};
-        (paymentsData ?? []).forEach((p) => {
-          paidMap[p.container_number] =
-            (paidMap[p.container_number] ?? 0) + Number(p.total_collected ?? 0);
-        });
-        setDemurragePaid(paidMap);
+        setDemurragePaid(sumPaidByContainer(await fetchPaymentsFor(numbers)));
       }
     } catch (error) {
       console.error('Error fetching containers:', error);

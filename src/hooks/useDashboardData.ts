@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Container as ContainerType } from "@/types/container";
 import { calculateDemurrage, hasDemurrageRules } from "@/lib/demurrage";
-import { fetchDashboardVisits, fetchDemurrageInputs } from "@/lib/dashboardData";
+import { fetchAllVisits, fetchDemurrageInputs } from "@/lib/visitData";
 import type { DemurrageInfo } from "@/components/dashboard/KanbanColumn";
 
 /**
@@ -17,7 +17,7 @@ export function useDashboardData(currentYardId: () => string | null) {
 
   const fetchContainers = useCallback(async () => {
     try {
-      setContainers(await fetchDashboardVisits());
+      setContainers(await fetchAllVisits());
       setLastUpdated(new Date());
     } catch (err) {
       console.error("Error fetching containers:", err);

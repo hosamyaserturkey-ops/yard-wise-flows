@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { normalizeBlock, normalizeRow } from "@/lib/yardSlots";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useAuth } from "@/hooks/useAuth";
 import { PageHeader } from "@/components/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +19,14 @@ interface Row {
   gate_in_time: string;
 }
 
+interface VisitRow {
+  id: string;
+  yard_block: string | null;
+  yard_row: string | null;
+  gate_in_time: string;
+  containers: { container_number: string; container_type: string; shipping_line: string } | null;
+}
+
 function daysSince(iso: string) {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
 }
@@ -32,20 +41,23 @@ const YardMap = () => {
     (async () => {
       setLoading(true);
       const yardId = currentYardId();
-      let q = supabase
-        .from("container_visits")
-        .select("id, yard_block, yard_row, gate_in_time, containers!inner(container_number, container_type, shipping_line)")
-        .in("status", ["in-yard", "reserved"])
-        .is("gate_out_time", null);
-      if (yardId) q = q.eq("yard_id", yardId);
-      const { data } = await q;
-      const mapped: Row[] = (data ?? []).map((r: {
-        id: string;
-        yard_block: string | null;
-        yard_row: string | null;
-        gate_in_time: string;
-        containers: { container_number: string; container_type: string; shipping_line: string } | null;
-      }) => ({
+      // Paged: the yard holds more than the 1,000 rows one request returns,
+      // and the map silently left the rest out.
+      let data: VisitRow[] = [];
+      try {
+        data = await fetchAllRows<VisitRow>((from, to) => {
+          let q = supabase
+            .from("container_visits")
+            .select("id, yard_block, yard_row, gate_in_time, containers!inner(container_number, container_type, shipping_line)")
+            .in("status", ["in-yard", "reserved"])
+            .is("gate_out_time", null);
+          if (yardId) q = q.eq("yard_id", yardId);
+          return q.order("id").range(from, to);
+        });
+      } catch (err) {
+        console.error("Error loading yard map:", err);
+      }
+      const mapped: Row[] = data.map((r) => ({
         id: r.id,
         container_number: r.containers?.container_number ?? "",
         container_type: r.containers?.container_type ?? "",

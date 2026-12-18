@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DateInput } from "@/components/DateInput";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useAuth } from "@/hooks/useAuth";
 import { useYards } from "@/hooks/useYards";
 import { PageHeader } from "@/components/PageHeader";
@@ -169,20 +170,18 @@ const ActivityLog = () => {
       const fromTs = new Date(`${from}T00:00:00`).toISOString();
       const toTs = new Date(`${to}T23:59:59.999`).toISOString();
 
-      let q = supabase
-        .from("activity_log")
-        .select("id, action, container_number, shift, occurred_at, user_id, metadata, yard_id")
-        .gte("occurred_at", fromTs)
-        .lte("occurred_at", toTs)
-        .order("occurred_at", { ascending: false })
-        .limit(1000);
-
+      // Paged over the whole range: a 30-day range already holds more than
+      // 1,000 events, and `.limit(1000)` silently dropped the oldest.
       const yardId = currentYardId();
-      if (yardId) q = q.eq("yard_id", yardId);
-
-      const { data, error } = await q;
-      if (error) throw error;
-      const list = (data ?? []) as unknown as Row[];
+      const list = await fetchAllRows<Row>((lo, hi) => {
+        let q = supabase
+          .from("activity_log")
+          .select("id, action, container_number, shift, occurred_at, user_id, metadata, yard_id")
+          .gte("occurred_at", fromTs)
+          .lte("occurred_at", toTs);
+        if (yardId) q = q.eq("yard_id", yardId);
+        return q.order("occurred_at", { ascending: false }).order("id", { ascending: false }).range(lo, hi);
+      });
       setRows(list);
 
       // Load profiles for operator names

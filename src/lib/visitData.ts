@@ -9,7 +9,7 @@ import type { Container } from "@/types/container";
  */
 const NUMBERS_PER_REQUEST = 100;
 
-export interface DashboardPortRow {
+export interface VisitPortRow {
   container_number: string;
   port_arrival_date: string | null;
   free_days: number;
@@ -17,19 +17,20 @@ export interface DashboardPortRow {
   yard_id: string;
 }
 
-export interface DashboardPaymentRow {
+export interface PaymentRow {
   container_number: string;
   total_collected: number | string | null;
 }
 
 /**
- * Every container visit, newest gate-in first.
+ * Every container visit, newest gate-in first — for the dashboard and the
+ * Reports page.
  *
  * Pages through all rows: a single select stops at 1,000, and once the yard's
- * history passed that the oldest visits were dropped, so the in-yard, out and
- * total counts, the oldest-in-yard age and the by-line donut were all short.
+ * history passed that the oldest visits were dropped, so every count, total
+ * and age built on them came out short.
  */
-export async function fetchDashboardVisits(): Promise<Container[]> {
+export async function fetchAllVisits(): Promise<Container[]> {
   const rows = await fetchAllRows<VisitJoinRow>((from, to) =>
     supabase
       .from("container_visits")
@@ -58,13 +59,13 @@ function batchesOf(numbers: string[]): string[][] {
 export async function fetchDemurrageInputs(
   numbers: string[],
   yardId: string | null,
-): Promise<{ port: DashboardPortRow[]; payments: DashboardPaymentRow[] }> {
+): Promise<{ port: VisitPortRow[]; payments: PaymentRow[] }> {
   const batches = batchesOf(numbers);
 
   const [port, payments] = await Promise.all([
     Promise.all(
       batches.map((batch) =>
-        fetchAllRows<DashboardPortRow>((from, to) => {
+        fetchAllRows<VisitPortRow>((from, to) => {
           let q = supabase
             .from("container_port_data")
             .select("container_number, port_arrival_date, free_days, shipping_line, yard_id")
@@ -74,20 +75,35 @@ export async function fetchDemurrageInputs(
         }),
       ),
     ),
-    Promise.all(
-      batches.map((batch) =>
-        fetchAllRows<DashboardPaymentRow>((from, to) =>
-          supabase
-            .from("demurrage_payments")
-            .select("container_number, total_collected")
-            .in("container_number", batch)
-            .is("voided_at", null)
-            .order("id")
-            .range(from, to),
-        ),
-      ),
-    ),
+    fetchPaymentsFor(numbers),
   ]);
 
-  return { port: port.flat(), payments: payments.flat() };
+  return { port: port.flat(), payments };
+}
+
+/** Non-voided demurrage payments for the given container numbers. */
+export async function fetchPaymentsFor(numbers: string[]): Promise<PaymentRow[]> {
+  const pages = await Promise.all(
+    batchesOf(numbers).map((batch) =>
+      fetchAllRows<PaymentRow>((from, to) =>
+        supabase
+          .from("demurrage_payments")
+          .select("container_number, total_collected")
+          .in("container_number", batch)
+          .is("voided_at", null)
+          .order("id")
+          .range(from, to),
+      ),
+    ),
+  );
+  return pages.flat();
+}
+
+/** Total collected per container number, from `fetchPaymentsFor` rows. */
+export function sumPaidByContainer(payments: PaymentRow[]): Record<string, number> {
+  const paid: Record<string, number> = {};
+  for (const p of payments) {
+    paid[p.container_number] = (paid[p.container_number] ?? 0) + Number(p.total_collected ?? 0);
+  }
+  return paid;
 }
