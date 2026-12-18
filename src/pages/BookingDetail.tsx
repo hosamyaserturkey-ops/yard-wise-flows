@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { Booking } from "@/types/booking";
 import type { Container } from "@/types/container";
 import { mapVisit, VISIT_WITH_CONTAINER, type VisitJoinRow } from "@/lib/containerMap";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { EditBookingDialog } from "@/components/EditBookingDialog";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { ALL, filterAvailableContainers, lineOptions, typeOptions } from "@/lib/availableContainers";
@@ -51,7 +52,7 @@ export default function BookingDetail() {
       const [
         { data: bookingData, error: bookingError },
         { data: assignedData, error: assignedError },
-        { data: availableData, error: availableError },
+        availableRows,
       ] = await Promise.all([
         supabase
           .from("bookings")
@@ -65,14 +66,20 @@ export default function BookingDetail() {
           .eq("booking_id", bookingId)
           .in("status", ["reserved", "out"])
           .order("created_at", { ascending: false }),
-        // Available visits (in-yard with no booking)
-        supabase
-          .from("container_visits")
-          .select(VISIT_WITH_CONTAINER)
-          .eq("status", "in-yard")
-          .is("booking_id", null)
-          .is("gate_out_time", null)
-          .order("gate_in_time", { ascending: false }),
+        // Available visits (in-yard with no booking). Paged: the yard holds
+        // more than one request's 1,000 rows, and the oldest boxes couldn't
+        // be picked for a booking.
+        fetchAllRows<VisitJoinRow>((from, to) =>
+          supabase
+            .from("container_visits")
+            .select(VISIT_WITH_CONTAINER)
+            .eq("status", "in-yard")
+            .is("booking_id", null)
+            .is("gate_out_time", null)
+            .order("gate_in_time", { ascending: false })
+            .order("id", { ascending: false })
+            .range(from, to),
+        ),
       ]);
 
       if (bookingError) throw bookingError;
@@ -90,11 +97,7 @@ export default function BookingDetail() {
         (assignedData ?? []).map((row) => mapVisit(row as unknown as VisitJoinRow))
       );
 
-      if (availableError) throw availableError;
-
-      setAvailableContainers(
-        (availableData ?? []).map((row) => mapVisit(row as unknown as VisitJoinRow))
-      );
+      setAvailableContainers(availableRows.map(mapVisit));
 
       // History: gate/reserve events tied to this booking, kept even after the
       // underlying container_visits row is gone (e.g. test data cleanup).

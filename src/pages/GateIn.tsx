@@ -14,6 +14,7 @@ import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { GateInData } from "@/types/container";
 import type { DemurragePaymentData, PendingGateIn, PortLookupData } from "@/types/gateIn";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useAuth } from "@/hooks/useAuth";
 import { gateInSchema, normalizeDriverName, normalizeTruckNumber, truckNumberWarning } from "@/lib/validation";
 import { PageHeader } from "@/components/PageHeader";
@@ -288,12 +289,13 @@ const GateIn = () => {
     queryKey: ["container_visits", "yard-slots", currentYardId() ?? "all"],
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      let q = supabase.from("container_visits").select("yard_block, yard_row").is("gate_out_time", null);
+      // Paged: `.limit(2000)` still came back with at most 1,000 rows.
       const yardId = currentYardId();
-      if (yardId) q = q.eq("yard_id", yardId);
-      const { data, error } = await q.limit(2000);
-      if (error) throw error;
-      return data ?? [];
+      return fetchAllRows<{ yard_block: string | null; yard_row: string | null }>((from, to) => {
+        let q = supabase.from("container_visits").select("yard_block, yard_row").is("gate_out_time", null);
+        if (yardId) q = q.eq("yard_id", yardId);
+        return q.order("id").range(from, to);
+      });
     },
   });
   const knownBlocks = useMemo(() => distinctSorted((knownSlots ?? []).map((r) => r.yard_block), normalizeBlock), [knownSlots]);

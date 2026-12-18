@@ -45,7 +45,7 @@ function from(table: string) {
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from } }));
 
-const { fetchDashboardVisits, fetchDemurrageInputs } = await import("../dashboardData");
+const { fetchAllVisits, fetchDemurrageInputs, fetchPaymentsFor, sumPaidByContainer } = await import("../visitData");
 
 const YARD = "yard-a";
 const num = (i: number) => `TEST${String(i).padStart(7, "0")}`;
@@ -69,7 +69,7 @@ beforeEach(() => {
   longestInList = 0;
 });
 
-describe("fetchDashboardVisits", () => {
+describe("fetchAllVisits", () => {
   it("loads every visit past the API's 1,000-row cap, newest first", async () => {
     // Same shape as the live yard: 1,157 in the yard, 371 gated out.
     tables.container_visits = [
@@ -77,7 +77,7 @@ describe("fetchDashboardVisits", () => {
       ...Array.from({ length: 371 }, (_, i) => visit(1157 + i, "out")),
     ];
 
-    const visits = await fetchDashboardVisits();
+    const visits = await fetchAllVisits();
 
     expect(visits).toHaveLength(1528);
     expect(visits.filter((c) => c.status === "in-yard")).toHaveLength(1157);
@@ -124,5 +124,24 @@ describe("fetchDemurrageInputs", () => {
 
     const { port } = await fetchDemurrageInputs([num(0), num(1)], null);
     expect(port.map((r) => r.container_number)).toEqual([num(0), num(1)]);
+  });
+});
+
+describe("fetchPaymentsFor / sumPaidByContainer", () => {
+  it("totals non-voided payments for every container, past the 1,000-row cap", async () => {
+    // 1,200 containers, each paid twice — 2,400 payment rows in all.
+    const numbers = Array.from({ length: 1200 }, (_, i) => num(i));
+    tables.demurrage_payments = numbers.flatMap((n, i) => [
+      { id: `a${id(i)}`, container_number: n, total_collected: 10, voided_at: null },
+      { id: `b${id(i)}`, container_number: n, total_collected: "5.5", voided_at: null },
+      { id: `v${id(i)}`, container_number: n, total_collected: 999, voided_at: "2026-12-01" },
+    ]);
+
+    const paid = sumPaidByContainer(await fetchPaymentsFor(numbers));
+
+    expect(Object.keys(paid)).toHaveLength(1200);
+    expect(paid[num(0)]).toBe(15.5);
+    expect(paid[num(1199)]).toBe(15.5);
+    expect(longestInList).toBeLessThanOrEqual(100);
   });
 });
