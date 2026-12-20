@@ -45,7 +45,8 @@ function from(table: string) {
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from } }));
 
-const { fetchAllVisits, fetchDemurrageInputs, fetchPaymentsFor, sumPaidByContainer } = await import("../visitData");
+const { fetchAllVisits, fetchDemurrageInputs, fetchPaymentsFor, owedForVisit, sumPaidByContainer } = await import("../visitData");
+const { calculateDemurrage } = await import("../demurrage");
 
 const YARD = "yard-a";
 const num = (i: number) => `TEST${String(i).padStart(7, "0")}`;
@@ -143,5 +144,32 @@ describe("fetchPaymentsFor / sumPaidByContainer", () => {
     expect(paid[num(0)]).toBe(15.5);
     expect(paid[num(1199)]).toBe(15.5);
     expect(longestInList).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("owedForVisit", () => {
+  const visit = {
+    shippingLine: "HKY" as const,
+    containerType: "40HC",
+    gateInTime: new Date("2026-11-30T10:00:00"),
+    portArrivalDate: "2026-11-01",
+    freeDays: 21,
+  };
+
+  it("falls back to the visit's own arrival date when the box isn't on the port list", () => {
+    const owed = owedForVisit(visit, undefined);
+    expect(owed).toBeGreaterThan(0);
+    expect(owed).toBe(calculateDemurrage("HKY", "40HC", "2026-11-01", visit.gateInTime, 21).totalJOD);
+  });
+
+  it("uses the port list's row when there is one", () => {
+    const owed = owedForVisit(visit, { port_arrival_date: "2026-11-20", free_days: 21 });
+    // 11 days from the list's arrival date: inside free time.
+    expect(owed).toBe(0);
+  });
+
+  it("is unknown with no arrival date anywhere, or for a line without a tariff", () => {
+    expect(owedForVisit({ ...visit, portArrivalDate: undefined }, undefined)).toBeUndefined();
+    expect(owedForVisit({ ...visit, shippingLine: "7Seas" as never }, undefined)).toBeUndefined();
   });
 });

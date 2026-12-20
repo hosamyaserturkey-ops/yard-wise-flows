@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
+import { fetchAllRows } from "@/lib/fetchAllRows";
 import { useAuth } from "@/hooks/useAuth";
 import { useYardKind } from "@/hooks/useYardKind";
 import { useYards } from "@/hooks/useYards";
@@ -122,20 +123,26 @@ const Cars = () => {
   const load = useCallback(async () => {
     if (!yardId) { setRows([]); setLoading(false); return; }
     setLoading(true);
-    let query = supabase
-      .from("vehicle_visits")
-      .select("id, status, gate_in_time, gate_out_time, lot_zone, lot_slot, location_id, free_days, ticket_number, driver_name, truck_number, odometer_in, key_count, hold_reason, held_at, vehicle_inspections(phase, status), vehicles(id, vin, model, model_year, color), manufacturers(code, name)")
-      .eq("yard_id", yardId)
-      .order("gate_in_time", { ascending: false })
-      .limit(500);
-    query = tab === "open" ? query.in("status", ["in-lot", "on-hold"]) : query.eq("status", "out");
+    // Every car, not the newest few hundred: a car past the cap would vanish
+    // from the lot list and from search.
+    const visits = fetchAllRows<VisitRow>((from, to) => {
+      let query = supabase
+        .from("vehicle_visits")
+        .select("id, status, gate_in_time, gate_out_time, lot_zone, lot_slot, location_id, free_days, ticket_number, driver_name, truck_number, odometer_in, key_count, hold_reason, held_at, vehicle_inspections(phase, status), vehicles(id, vin, model, model_year, color), manufacturers(code, name)")
+        .eq("yard_id", yardId);
+      query = tab === "open" ? query.in("status", ["in-lot", "on-hold"]) : query.eq("status", "out");
+      return query
+        .order("gate_in_time", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+    });
     const [visitsRes, mfrRes] = await Promise.all([
-      query,
+      visits.then((data) => ({ data, error: null }), (error: Error) => ({ data: [] as VisitRow[], error })),
       supabase.from("manufacturers").select("id, code, name").eq("yard_id", yardId).eq("active", true).order("name"),
     ]);
     const error = visitsRes.error ?? mfrRes.error;
     if (error) toast({ title: "Error", description: error.message, variant: "destructive" });
-    setRows((visitsRes.data ?? []) as unknown as VisitRow[]);
+    setRows(visitsRes.data);
     setMfrs(mfrRes.data ?? []);
     setLoading(false);
   }, [yardId, tab, toast]);

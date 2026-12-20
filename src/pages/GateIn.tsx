@@ -137,8 +137,14 @@ const GateIn = () => {
     setAlreadyInYard,
     gateInTimes,
     inspectionStatus,
+    lookupError,
+    retry: retryLookup,
     reset: resetLookup,
   } = useContainerLookup(formData.containerNumber, currentYardId, handlePortData);
+
+  // Until this number's checks have come back, nothing about payment,
+  // inspection or yard status is known — so gate-in and collection wait.
+  const lookupPending = formData.containerNumber.trim().length >= 4 && !lookupDone;
 
   // Trip scoping: the port arrival date on file anchors the CURRENT trip.
   // A payment or gate-in from before it belongs to a previous visit cycle,
@@ -237,6 +243,7 @@ const GateIn = () => {
   }, [formData.portArrivalDate]);
 
   const hasDemurrageDue =
+    lookupDone &&
     !demurrageAlreadyPaid &&
     demurragePreview != null &&
     demurragePreview.totalJOD > 0;
@@ -399,6 +406,17 @@ const GateIn = () => {
       toast({
         title: "Invalid Port Arrival Date",
         description: "Port arrival date cannot be in the future.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (lookupPending) {
+      toast({
+        title: lookupError ? "Container Check Failed" : "Still Checking Container",
+        description: lookupError
+          ? "Retry the container check before gating in."
+          : "Wait for the payment and inspection check to finish.",
         variant: "destructive",
       });
       return;
@@ -987,6 +1005,15 @@ const GateIn = () => {
                 </TabsContent>
               </Tabs>
 
+              {lookupError && (
+                <div className="mt-4 p-3 bg-destructive/10 border border-destructive/30 rounded-md text-destructive text-sm flex items-center justify-between gap-3">
+                  <span>{lookupError}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={retryLookup}>
+                    Retry
+                  </Button>
+                </div>
+              )}
+
               {alreadyInYard && (
                 <div className="mt-4 p-3 bg-warning/10 border border-warning/30 rounded-md text-warning text-sm">
                   This container is already in the yard. It must be gated out before it can be gated in again.
@@ -1017,13 +1044,13 @@ const GateIn = () => {
                 </div>
               )}
 
-              {!alreadyInYard && demurrageAlreadyPaid && demurragePreview && demurragePreview.totalJOD > 0 && (
+              {lookupDone && !alreadyInYard && demurrageAlreadyPaid && demurragePreview && demurragePreview.totalJOD > 0 && (
                 <div className="mt-4 p-3 bg-success/10 border border-success/30 rounded-md text-success text-sm">
                   Demurrage already paid for this container — no further collection required.
                 </div>
               )}
 
-              {!demurrageAlreadyPaid && demurragePreview && demurragePreview.totalJOD > 0 && (() => {
+              {lookupDone && !demurrageAlreadyPaid && demurragePreview && demurragePreview.totalJOD > 0 && (() => {
                 const feeCfg = getServiceFeeConfig(formData.shippingLine);
                 return (
                 <div className="mt-4 p-4 bg-destructive/10 border border-destructive/30 rounded-md text-destructive text-sm space-y-3">
@@ -1075,10 +1102,14 @@ const GateIn = () => {
               <Button
                 type="submit"
                 className="bg-maritime hover:bg-maritime/90"
-                disabled={isSubmitting || hasDemurrageDue || alreadyInYard || !formData.shippingLine || !portDataComplete || inspectionBlocksGateIn}
+                disabled={isSubmitting || lookupPending || hasDemurrageDue || alreadyInYard || !formData.shippingLine || !portDataComplete || inspectionBlocksGateIn}
               >
                 {isSubmitting
                   ? "Processing..."
+                  : lookupError
+                    ? "Container Check Failed — Retry"
+                  : lookupPending
+                    ? "Checking Container…"
                   : alreadyInYard
                     ? "Already In Yard — Cannot Gate In"
                     : inspectionBlocksGateIn
