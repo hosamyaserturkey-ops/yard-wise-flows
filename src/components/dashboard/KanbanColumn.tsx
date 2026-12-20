@@ -87,7 +87,7 @@ export const KanbanColumn = ({
                 key={c.id}
                 container={c}
                 index={i}
-                demurrage={demurrageMap[c.containerNumber]}
+                demurrage={demurrageMap[c.id]}
                 onClick={() => onCardClick(c)}
                 onReserve={
                   onReserve && (c.status === "in-yard" || c.status === "reserved")

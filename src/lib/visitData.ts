@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { fetchAllRows } from "@/lib/fetchAllRows";
 import { mapVisit, VISIT_WITH_CONTAINER, type VisitJoinRow } from "@/lib/containerMap";
 import type { Container } from "@/types/container";
+import { calculateDemurrage, hasDemurrageRules } from "@/lib/demurrage";
 
 /**
  * Container numbers go in the request URL, so a whole yard's worth in one
@@ -106,4 +107,23 @@ export function sumPaidByContainer(payments: PaymentRow[]): Record<string, numbe
     paid[p.container_number] = (paid[p.container_number] ?? 0) + Number(p.total_collected ?? 0);
   }
   return paid;
+}
+
+/**
+ * Demurrage owed for one visit, in JOD, or undefined when it can't be worked
+ * out (no tariff for the line, or no arrival date anywhere).
+ *
+ * The port list's row wins, as before. A visit whose container isn't on the
+ * list falls back to the arrival date and free days recorded on the visit at
+ * gate-in — without that, hundreds of cards showed no figure at all.
+ */
+export function owedForVisit(
+  visit: Pick<Container, "shippingLine" | "containerType" | "gateInTime" | "portArrivalDate" | "freeDays">,
+  port: Pick<VisitPortRow, "port_arrival_date" | "free_days"> | undefined,
+): number | undefined {
+  if (!hasDemurrageRules(visit.shippingLine)) return undefined;
+  const arrival = port?.port_arrival_date ?? visit.portArrivalDate;
+  if (!arrival) return undefined;
+  const freeDays = port?.port_arrival_date ? port.free_days : visit.freeDays;
+  return calculateDemurrage(visit.shippingLine, visit.containerType, arrival, visit.gateInTime, freeDays).totalJOD;
 }

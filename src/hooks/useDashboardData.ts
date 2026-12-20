@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Container as ContainerType } from "@/types/container";
-import { calculateDemurrage, hasDemurrageRules } from "@/lib/demurrage";
-import { fetchAllVisits, fetchDemurrageInputs } from "@/lib/visitData";
+import { fetchAllVisits, fetchDemurrageInputs, owedForVisit } from "@/lib/visitData";
 import type { DemurrageInfo } from "@/components/dashboard/KanbanColumn";
 
 /**
  * Dashboard data: container visits (kept live via realtime subscription)
- * plus a batch-loaded demurrage paid/owed map keyed by container number.
+ * plus a batch-loaded demurrage paid/owed map keyed by visit id.
  */
 export function useDashboardData(currentYardId: () => string | null) {
   const [containers, setContainers] = useState<ContainerType[]>([]);
@@ -62,24 +61,13 @@ export function useDashboardData(currentYardId: () => string | null) {
       );
 
       const map: Record<string, DemurrageInfo> = {};
+      // Keyed by visit: a container that came back has one card per trip,
+      // and each trip owes its own demurrage.
       for (const c of containers) {
         const paid = paidByNum.get(c.containerNumber);
-        const port = portByNum.get(c.containerNumber);
-
-        let owed: number | undefined;
-        if (port?.port_arrival_date && hasDemurrageRules(c.shippingLine)) {
-          const r = calculateDemurrage(
-            c.shippingLine,
-            c.containerType,
-            port.port_arrival_date,
-            c.gateInTime,
-            port.free_days,
-          );
-          owed = r.totalJOD;
-        }
-
+        const owed = owedForVisit(c, portByNum.get(c.containerNumber));
         if (paid != null || owed != null) {
-          map[c.containerNumber] = { paidJOD: paid, owedJOD: owed };
+          map[c.id] = { paidJOD: paid, owedJOD: owed };
         }
       }
       setDemurrageMap(map);
