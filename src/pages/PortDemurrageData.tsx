@@ -10,11 +10,10 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Anchor, Plus, Upload, FileSpreadsheet, Loader2 } from "lucide-react";
-import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { SHIPPING_LINES } from "@/lib/shippingLines";
 import { useYards } from "@/hooks/useYards";
-import { CONTAINER_NUMBER_REGEX, CONTAINER_NUMBER_MESSAGE } from "@/lib/validation";
+import { portDataSchema } from "@/lib/portDataSchema";
 import { CONTAINER_TYPES } from "@/lib/containerTypes";
 import { DEMURRAGE_RULES, hasDemurrageRules, lastFreeDay, tiersForFreeDays, toDemurrageContainerType } from "@/lib/demurrage";
 import { PageHeader } from "@/components/PageHeader";
@@ -34,21 +33,6 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 
 // Lines with a demurrage formula — the only ones that need port data.
 const CHARGED_LINES = SHIPPING_LINES.filter((l) => hasDemurrageRules(l));
-
-const portDataSchema = z.object({
-  containerNumber: z.string().trim().min(1, "Container number is required").regex(CONTAINER_NUMBER_REGEX, CONTAINER_NUMBER_MESSAGE),
-  shippingLine: z.enum(SHIPPING_LINES as unknown as [string, ...string[]]),
-  containerType: z.string().min(1, "Container size is required"),
-  portArrivalDate: z.string().min(1, "Port arrival date is required"),
-  // An empty box must not coerce to 0 free days.
-  freeDays: z.preprocess(
-    (v) => (typeof v === "string" && v.trim() === "" ? undefined : Number(v)),
-    z.number({ required_error: "Free days are required", invalid_type_error: "Free days must be a number" })
-      .int("Free days must be a whole number")
-      .min(0, "Free days can't be negative")
-      .max(365, "Free days can't be more than 365"),
-  ),
-});
 
 const PortDemurrageData = () => {
   const { user, profile, isSuperAdmin, isLineRep, currentYardId } = useAuth();
@@ -111,7 +95,7 @@ const PortDemurrageData = () => {
       repLine ? { ...formData, shippingLine: repLine } : formData,
     );
     if (!result.success) {
-      toast({ title: "Validation Error", description: result.error.errors[0].message, variant: "destructive" });
+      toast({ title: "Validation Error", description: result.error.issues[0].message, variant: "destructive" });
       return;
     }
     if (!hasDemurrageRules(result.data.shippingLine)) {

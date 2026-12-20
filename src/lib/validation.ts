@@ -44,9 +44,9 @@ export const driverNameSchema = z
       .superRefine((v, ctx) => {
         if (!v) return;
         if (isPlaceholder(v)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter the driver's name, not a placeholder such as N/A" });
+          ctx.addIssue({ code: "custom", message: "Enter the driver's name, not a placeholder such as N/A" });
         } else if (!DRIVER_NAME_REGEX.test(v)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'A driver name can only contain letters, spaces, dots, apostrophes and hyphens' });
+          ctx.addIssue({ code: "custom", message: 'A driver name can only contain letters, spaces, dots, apostrophes and hyphens' });
         }
       }),
   );
@@ -60,7 +60,7 @@ export const truckNumberSchema = z
       .max(20, 'Truck number is too long')
       .superRefine((v, ctx) => {
         if (!v) return;
-        const issue = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+        const issue = (message: string) => ctx.addIssue({ code: "custom", message });
         if (isPlaceholder(v) || !/[0-9]/.test(v)) issue('Enter the truck\'s plate number, not a placeholder such as UNKNOWN or 000000');
         else if (!/^[A-Z0-9]+$/.test(v)) issue('Only letters and numbers allowed');
         else if (v.length < 4) issue('Truck number is too short');
@@ -82,7 +82,7 @@ export const gateInSchema = z.object({
     .min(1, 'Container number is required')
     .regex(CONTAINER_NUMBER_REGEX, CONTAINER_NUMBER_MESSAGE),
   containerType: z.enum(ALL_ACCEPTED_TYPE_CODES as [string, ...string[]], {
-    errorMap: () => ({ message: 'Please select a container type' }),
+    error: 'Please select a container type',
   }),
   // Shipping line is validated at runtime against the shipping_lines table.
   shippingLine: z.string().min(1, 'Shipping line is required'),
