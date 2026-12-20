@@ -42,6 +42,13 @@ describe("gateInSchema", () => {
     expect(gateInSchema.safeParse({ ...validGateIn, containerType: "50FT" }).success).toBe(false);
   });
 
+  it("asks for a container type when none or an unknown one is chosen", () => {
+    for (const containerType of ["", "50FT"]) {
+      const r = gateInSchema.safeParse({ ...validGateIn, containerType });
+      expect(r.success ? null : r.error.issues[0].message).toBe("Please select a container type");
+    }
+  });
+
   it("accepts the full set of ISO container types", () => {
     for (const code of ["20GP", "40GP", "45HC", "20RF", "40RF", "40RH", "20FR", "40FR", "20OT", "40OT", "20TK", "40TK"]) {
       expect(gateInSchema.safeParse({ ...validGateIn, containerType: code }).success).toBe(true);
@@ -80,6 +87,18 @@ describe("gateOutSchema", () => {
 
   it("accepts a valid gate-out payload", () => {
     expect(gateOutSchema.safeParse(validGateOut).success).toBe(true);
+  });
+
+  // Gate Out shows each error under its own field.
+  it("reports every empty field under its own name", () => {
+    const r = gateOutSchema.safeParse({ bookingNumber: "", sealNumber: "", driverName: "", truckNumber: "", fees: "" });
+    expect(r.success ? null : r.error.flatten().fieldErrors).toEqual({
+      bookingNumber: ["Booking number is required"],
+      sealNumber: ["Seal number is required", "Only uppercase letters, numbers and hyphens allowed"],
+      driverName: ["Driver name is required"],
+      truckNumber: ["Truck number is required"],
+      fees: ["Fees are required", "Fees must be between 0 and 999,999.99"],
+    });
   });
 
   it("bounds fees to 0-999,999.99", () => {
