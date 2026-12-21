@@ -66,6 +66,8 @@ export function daysInYard(gateInTime: Date, now: Date = new Date()): number {
 export function timeAgo(date: Date, now: Date = new Date()): string {
   const diff = now.getTime() - date.getTime();
   const minutes = Math.floor(diff / 60000);
+  // Under a minute, or a clock a little ahead of this one.
+  if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
@@ -211,4 +213,50 @@ export function computeTodayActivity<
   ).length;
   const reserved = containers.filter((c) => c.status === "reserved").length;
   return { gateIn, gateOut, reserved };
+}
+
+/** One gate movement in the dashboard's activity feed. */
+export type ActivityKind = "in" | "out";
+
+export interface ActivityEvent<T> {
+  /** Unique per event: a visit has a gate-in and, once it leaves, a gate-out. */
+  key: string;
+  kind: ActivityKind;
+  at: Date;
+  container: T;
+}
+
+/**
+ * Every gate-in and gate-out, newest first. A visit contributes one event per
+ * movement, so a container that left today shows up today even if it came in
+ * weeks ago. `kind` narrows the feed to one direction.
+ */
+export function computeRecentActivity<
+  T extends Pick<ContainerLike, "gateInTime" | "gateOutTime"> & { id: string },
+>(containers: T[], kind: ActivityKind | "all" = "all"): ActivityEvent<T>[] {
+  const events: ActivityEvent<T>[] = [];
+  for (const c of containers) {
+    if (kind !== "out") {
+      events.push({ key: `${c.id}:in`, kind: "in", at: c.gateInTime, container: c });
+    }
+    if (kind !== "in" && c.gateOutTime) {
+      events.push({ key: `${c.id}:out`, kind: "out", at: c.gateOutTime, container: c });
+    }
+  }
+  // Same minute: the gate-out is the later step of the two.
+  return events.sort(
+    (a, b) => b.at.getTime() - a.at.getTime() || (a.kind === b.kind ? 0 : a.kind === "out" ? -1 : 1),
+  );
+}
+
+/** Day heading for the activity feed: "Today", "Yesterday", else "Mon, 14 Jul". */
+export function activityDayLabel(date: Date, now: Date = new Date()): string {
+  const day = new Date(date);
+  day.setHours(0, 0, 0, 0);
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return formatWeekdayDate(date, date.getFullYear() !== now.getFullYear());
 }

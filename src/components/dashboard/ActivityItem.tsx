@@ -1,39 +1,75 @@
+import { LogIn, LogOut } from "lucide-react";
 import { Container as ContainerType } from "@/types/container";
-import { timeAgo } from "@/lib/dashboardStats";
+import { timeAgo, type ActivityEvent } from "@/lib/dashboardStats";
+import { formatTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-const STATUS_ACTIVITY_BADGE: Record<string, { label: string; cls: string }> = {
-  "in-yard": { label: "IN", cls: "bg-maritime/10 text-maritime border-maritime/30" },
-  reserved: { label: "RES", cls: "bg-warning/10 text-warning border-warning/30" },
-  out: { label: "OUT", cls: "bg-muted text-muted-foreground border-border" },
-};
+const KIND_STYLE = {
+  in: {
+    label: "Gate in",
+    icon: LogIn,
+    cls: "bg-maritime/10 text-maritime border-maritime/30",
+  },
+  out: {
+    label: "Gate out",
+    icon: LogOut,
+    cls: "bg-success/10 text-success border-success/30",
+  },
+} as const;
 
+/** One gate movement in the dashboard's Recent Activity feed. */
 export const ActivityItem = ({
-  container: c,
+  event,
+  now,
+  showRelative = false,
   onClick,
 }: {
-  container: ContainerType;
+  event: ActivityEvent<ContainerType>;
+  now: Date;
+  /** Add "12m ago" under the time — for today's entries, where it says more than the clock. */
+  showRelative?: boolean;
   onClick?: () => void;
 }) => {
-  const badge = STATUS_ACTIVITY_BADGE[c.status] ?? STATUS_ACTIVITY_BADGE["out"];
+  const { kind, at, container: c } = event;
+  const style = KIND_STYLE[kind];
+  const Icon = style.icon;
+  // A gate-in whose container is now booked for pickup.
+  const reservedNow = kind === "in" && c.status === "reserved";
 
   return (
-    <div
-      className={`flex items-start gap-2 text-xs py-1 border-b last:border-0 ${onClick ? "cursor-pointer hover:bg-muted/50 rounded px-1 -mx-1" : ""}`}
-      onClick={onClick}
-    >
-      <span className={`mt-0.5 px-1.5 py-0.5 rounded border text-[10px] font-semibold shrink-0 ${badge.cls}`}>
-        {badge.label}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="font-mono font-medium truncate">{c.containerNumber}</div>
-        <div className="text-muted-foreground">
-          {c.status === "out" && c.gateOutTime
-            ? `Gated out ${timeAgo(c.gateOutTime)}`
-            : c.status === "reserved"
-            ? `Reserved · in ${timeAgo(c.gateInTime)}`
-            : `Gated in ${timeAgo(c.gateInTime)}`}
-        </div>
-      </div>
-    </div>
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={!onClick}
+        aria-label={`${style.label} ${c.containerNumber}, ${c.shippingLine}, ${formatTime(at)}`}
+        className={cn(
+          "flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left text-xs transition-colors",
+          onClick
+            ? "hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            : "cursor-default",
+        )}
+      >
+        <span
+          className={cn("flex h-6 w-6 shrink-0 items-center justify-center rounded-md border", style.cls)}
+          title={style.label}
+        >
+          <Icon className="h-3.5 w-3.5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-mono font-medium">{c.containerNumber}</span>
+          <span className="block truncate text-muted-foreground">
+            {c.shippingLine} · {c.containerType}
+            {reservedNow && <span className="text-warning"> · Reserved</span>}
+          </span>
+        </span>
+        <span className="shrink-0 text-right tabular-nums">
+          <span className="block font-medium">{formatTime(at)}</span>
+          {showRelative && (
+            <span className="block text-[10px] text-muted-foreground">{timeAgo(at, now)}</span>
+          )}
+        </span>
+      </button>
+    </li>
   );
 };
