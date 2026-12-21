@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  activityDayLabel,
   agingBucketOf,
   computeAgingBuckets,
   computeDailyTrend,
   computeLineDistribution,
+  computeRecentActivity,
   computeStockByLine,
   computeTodayActivity,
   dayKey,
@@ -30,6 +32,49 @@ describe("timeAgo", () => {
     expect(timeAgo(new Date(NOW.getTime() - 5 * 60_000), NOW)).toBe("5m ago");
     expect(timeAgo(new Date(NOW.getTime() - 3 * 3_600_000), NOW)).toBe("3h ago");
     expect(timeAgo(daysAgo(2), NOW)).toBe("2d ago");
+  });
+
+  it("says just now under a minute, and for a clock slightly ahead", () => {
+    expect(timeAgo(new Date(NOW.getTime() - 20_000), NOW)).toBe("just now");
+    expect(timeAgo(new Date(NOW.getTime() + 90_000), NOW)).toBe("just now");
+  });
+});
+
+describe("computeRecentActivity", () => {
+  const hoursAgo = (n: number) => new Date(NOW.getTime() - n * 3_600_000);
+  const visits = [
+    // Came in weeks ago, left an hour ago: its gate-out is recent activity.
+    { id: "old", gateInTime: daysAgo(20), gateOutTime: hoursAgo(1) },
+    { id: "new", gateInTime: hoursAgo(3) },
+    { id: "mid", gateInTime: daysAgo(2) },
+  ];
+
+  it("lists every gate-in and gate-out, newest first", () => {
+    expect(computeRecentActivity(visits).map((e) => e.key)).toEqual([
+      "old:out",
+      "new:in",
+      "mid:in",
+      "old:in",
+    ]);
+  });
+
+  it("narrows to one direction", () => {
+    expect(computeRecentActivity(visits, "out").map((e) => e.key)).toEqual(["old:out"]);
+    expect(computeRecentActivity(visits, "in").map((e) => e.key)).toEqual(["new:in", "mid:in", "old:in"]);
+  });
+
+  it("puts the gate-out first when both happen in the same minute", () => {
+    const same = [{ id: "a", gateInTime: hoursAgo(1), gateOutTime: hoursAgo(1) }];
+    expect(computeRecentActivity(same).map((e) => e.kind)).toEqual(["out", "in"]);
+  });
+});
+
+describe("activityDayLabel", () => {
+  it("names today and yesterday, and dates anything older", () => {
+    expect(activityDayLabel(new Date("2026-07-15T00:05:00"), NOW)).toBe("Today");
+    expect(activityDayLabel(new Date("2026-07-14T23:55:00"), NOW)).toBe("Yesterday");
+    expect(activityDayLabel(new Date("2026-07-12T09:00:00"), NOW)).toBe("Sun, 12 Jul");
+    expect(activityDayLabel(new Date("2025-12-30T09:00:00"), NOW)).toBe("Tue, 30 Dec 2025");
   });
 });
 

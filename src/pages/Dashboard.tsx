@@ -5,14 +5,14 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Container, Ship, Clock, Users, Calendar, Search, TrendingUp, BarChart3, Timer, PackageCheck, LogIn, LogOut as LogOutIcon, FilterX } from "lucide-react";
+import { Container, Ship, Users, Calendar, Search, TrendingUp, BarChart3, Timer, PackageCheck, LogIn, LogOut as LogOutIcon, FilterX } from "lucide-react";
 import { Container as ContainerType } from "@/types/container";
 import { useAuth } from "@/hooks/useAuth";
 import ReserveContainerDialog from "@/components/ReserveContainerDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { KanbanColumn } from "@/components/dashboard/KanbanColumn";
-import { ActivityItem } from "@/components/dashboard/ActivityItem";
+import { RecentActivityCard } from "@/components/dashboard/RecentActivityCard";
 import { AgingRow } from "@/components/dashboard/AgingRow";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { SortHeader } from "@/components/dashboard/SortHeader";
@@ -77,7 +77,7 @@ const SectionTitle = ({ children }: { children: React.ReactNode }) => (
 );
 
 const Dashboard = () => {
-  const { profile, currentYardId } = useAuth();
+  const { profile, currentYardId, isAdmin } = useAuth();
   const navigate = useNavigate();
   const { containers, demurrageMap, loading, lastUpdated, fetchContainers } =
     useDashboardData(currentYardId);
@@ -179,12 +179,6 @@ const Dashboard = () => {
   const inYard = filteredContainers.filter((c) => c.status === "in-yard");
   const reserved = filteredContainers.filter((c) => c.status === "reserved");
   const out = filteredContainers.filter((c) => c.status === "out");
-
-  // Activity feed: last 10 by gate_in_time desc
-  const activityFeed = useMemo(
-    () => [...scoped].sort((a, b) => b.gateInTime.getTime() - a.gateInTime.getTime()).slice(0, 10),
-    [scoped],
-  );
 
   const dailyTrend = useMemo(
     () => computeDailyTrend(scopedForGateInTime, trendRange),
@@ -489,28 +483,16 @@ const Dashboard = () => {
             </CardContent>
           </Card>
 
-          {/* Activity feed — right sidebar, hidden on mobile */}
-          <Card className="hidden lg:flex lg:col-span-1 flex-col">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Clock className="h-4 w-4 text-maritime" />
-                Recent Activity
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex-1 overflow-y-auto max-h-48 space-y-2 pr-2">
-              {loading ? (
-                Array.from({ length: 5 }).map((_, i) => (
-                  <Skeleton key={i} className="h-10 w-full" />
-                ))
-              ) : activityFeed.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No activity yet.</p>
-              ) : (
-                activityFeed.map((c) => (
-                  <ActivityItem key={c.id} container={c} onClick={() => openDetail(c)} />
-                ))
-              )}
-            </CardContent>
-          </Card>
+          {/* Activity feed — every gate movement, newest first */}
+          <RecentActivityCard
+            className="lg:col-span-1"
+            containers={scoped}
+            loading={loading}
+            filtersActive={filtersActive}
+            resetKey={filters}
+            showLogLink={isAdmin()}
+            onOpen={openDetail}
+          />
         </div>
         </section>
 
